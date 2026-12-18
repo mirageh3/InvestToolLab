@@ -62,11 +62,31 @@ def main():
         set_status("failed", f"Playwright 未安装：{e}。请先运行 python -m pip install playwright")
         return
 
+    launch_args = ["--no-sandbox", "--disable-blink-features=AutomationControlled"]
     try:
         with sync_playwright() as p:
-            ctx = p.chromium.launch_persistent_context(
-                str(PROFILE), headless=False, args=["--no-sandbox", "--disable-blink-features=AutomationControlled"]
-            )
+            # 优先用系统已安装的 Edge/Chrome，避免必须下载 Playwright 自带 Chromium
+            ctx = None
+            used = ""
+            errors = []
+            attempts = [
+                ("msedge", {"channel": "msedge"}),
+                ("chrome", {"channel": "chrome"}),
+                ("chromium", {}),
+            ]
+            for label, extra in attempts:
+                try:
+                    ctx = p.chromium.launch_persistent_context(
+                        str(PROFILE), headless=False, args=launch_args, **extra
+                    )
+                    used = label
+                    break
+                except Exception as e:
+                    errors.append(f"{label}: {str(e).splitlines()[0]}")
+            if ctx is None:
+                set_status("failed", "浏览器启动失败。已尝试 Edge/Chrome/Chromium；请安装 Edge 或运行 python -m playwright install chromium。详情：" + " | ".join(errors))
+                return
+            set_status("starting", f"已启动浏览器（{used}），正在打开集思录…")
             page = ctx.pages[0] if ctx.pages else ctx.new_page()
             try:
                 page.goto(LOGIN_URL, timeout=60000, wait_until="domcontentloaded")

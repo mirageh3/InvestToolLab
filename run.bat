@@ -19,7 +19,7 @@ if errorlevel 1 (
 )
 
 echo Checking browser runtime for auto login...
-echo First run will download Chromium, please wait a few minutes.
+echo Auto-login will use installed Edge or Chrome; downloading Chromium as fallback.
 python -m playwright install chromium
 
 echo.
