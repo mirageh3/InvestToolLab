@@ -2152,7 +2152,7 @@ function submitModal(){
   }
   if(mode==='columns'){
     state.hiddenFields=new Set([...document.querySelectorAll('#modalBody input[type=checkbox]')].filter(x=>!x.checked).map(x=>x.dataset.field));
-    state.frozenCount=parseInt($('#fFrozen').value)||0;
+    state.frozenCount=Math.max(0,parseInt($('#fFrozen').value)||0);
     closeModal();renderTable();log('列显示设置',state.hiddenFields.size,'已保存');return;
   }
   const amt=parseFloat($('#fAmount').value),dt=$('#fDate').value;
@@ -2261,7 +2261,7 @@ function pollLogin(){
 function openColumnSettings(){
   const boxes=JSL_FIELDS.map(f=>'<label style="display:inline-flex;align-items:center;gap:4px;margin:3px 10px 3px 0;font-size:12px;white-space:nowrap"><input type="checkbox" data-field="'+f[0]+'" '+(state.hiddenFields.has(f[0])?'':'checked')+'>'+f[1]+'</label>').join('');
   const html='<div class="fr"><label>显示字段（取消勾选即隐藏）</label><div style="max-height:300px;overflow:auto;border:1px solid var(--line);border-radius:6px;padding:9px">'+boxes+'</div></div>'+
-    '<div class="fr"><label>冻结左侧列数</label><select id="fFrozen"><option value="0">不冻结</option><option value="1">冻结 1 列</option><option value="2">冻结 2 列</option><option value="3">冻结 3 列</option></select></div>'+
+    '<div class="fr"><label>冻结左侧列数（0 到当前列数，可任意填写）</label><input type="number" id="fFrozen" min="0" max="63" step="1" placeholder="例如 5"></div>'+
     '<div style="display:flex;gap:8px;align-items:center"><button class="btn sm" data-action="reset-columns">恢复默认</button><span class="hint">冻结后向右滚动时左侧列保持可见；列宽按内容自动适配</span></div>';
   openModal('列显示设置',html,'columns',null);
   $('#fFrozen').value=String(state.frozenCount);

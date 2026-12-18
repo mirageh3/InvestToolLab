@@ -19,11 +19,8 @@ if errorlevel 1 (
 )
 
 echo Checking browser runtime for auto login...
-python -c "import playwright" >nul 2>&1
-if errorlevel 1 (
-  echo Installing browser runtime, first time may take a few minutes...
-  python -m playwright install chromium
-)
+echo First run will download Chromium, please wait a few minutes.
+python -m playwright install chromium
 
 echo.
 echo Server URL: http://127.0.0.1:8765

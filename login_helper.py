@@ -95,7 +95,11 @@ def main():
         else:
             set_status("failed", "等待超时，未检测到登录态。可稍后重试或手动配置 Cookie。")
     except Exception as e:
-        set_status("failed", f"{type(e).__name__}: {e}")
+        msg = str(e)
+        if "Executable doesn't exist" in msg or "playwright install" in msg.lower():
+            set_status("failed", "浏览器运行时未安装，请运行 python -m playwright install chromium 后重试")
+        else:
+            set_status("failed", f"{type(e).__name__}: {e}")
 
 
 if __name__ == "__main__":
