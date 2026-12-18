@@ -252,6 +252,7 @@ code{background:#f1f5f9;padding:1px 5px;border-radius:4px;font-size:12px;color:#
       <button class="btn sm primary" data-action="score-refresh">重算价格分（抓搜狐行情）</button>
     </div>
   </div>
+  <div id="scoreFail"></div>
   <div class="grid4">
     <div class="rule-box"><b>评级分档（安全）</b>AAA=10 · AA+=9 · AA=8 · AA−=7 · A+=6 · A=4 · A−=2 · 其他=0</div>
     <div class="rule-box"><b>振幅分档（波动）</b>&gt;5→10 · &gt;3→8 · &gt;2→6 · &gt;1→4 · &gt;0.6→2 · 其余=0</div>
@@ -2340,7 +2341,11 @@ async function refreshScores(){
     const pb=await (await fetch('/api/bonds')).json();useServerData(pb);
     $('#scoreStatus').textContent='已更新 '+j.success+'/'+j.total+' 只 · '+j.start_date+' 至 '+j.end_date;
     log('重算价格分',j.success,'成功'+(j.failed.length?' · 失败 '+j.failed.length:''));
-    alert('评分重算完成：成功 '+j.success+' 只'+(j.failed.length?'，失败 '+j.failed.length+' 只':''));
+    const box=$('#scoreFail');
+    if(box)box.innerHTML=j.failed.length?
+      '<div class="alert-box"><b>评分计算失败 '+j.failed.length+' 只</b>：'+j.failed.join('、')+
+      '<br>失败原因已写入错误日志，可到「导入 / 导出」页底部查看，或 <button class="btn sm" data-action="goto-errors">查看错误日志</button></div>':'';
+    alert('评分重算完成：成功 '+j.success+' 只'+(j.failed.length?'，失败 '+j.failed.length+' 只（详见评分页红色提示与错误日志）':''));
   }catch(e){alert('请求失败：'+e.message);$('#scoreStatus').textContent='重算失败'}
 }
 async function startAutoLogin(){
@@ -2527,6 +2532,7 @@ document.addEventListener('click',e=>{
   else if(a==='score-refresh')refreshScores();
   else if(a==='ytm-refresh')refreshYtm();
   else if(a==='err-refresh')renderErrors();
+  else if(a==='goto-errors')setView('io');
   else if(a==='auto-login')startAutoLogin();
   else if(a==='column-settings')openColumnSettings();
   else if(a==='reset-columns'){

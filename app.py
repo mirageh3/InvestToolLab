@@ -371,6 +371,14 @@ def parse_pct(s):
         return None
 
 
+def amplitude_of(closes):
+    vals = [c for _, c in closes if c and c > 0]
+    if len(vals) < 2:
+        return None
+    lo, hi = min(vals), max(vals)
+    return (hi - lo) / lo
+
+
 def three_lines(price, ytm_tax, score_value, years):
     """三线目标价（复利公式B）：现价 × ((1+J)/(1+r))^n。返回 (建仓,加仓,观察,目标收益率三档,说明)。"""
     j = ytm_tax
@@ -488,6 +496,7 @@ def api_fetch():
     try:
         rows, raw_classic, raw_web = fetch_jsl(cookie)
         if not rows:
+            log_fetch_error("jsl_fetch", "", "", "接口未返回数据", "请检查 Cookie 是否失效或接口变更")
             return jresp({"ok": False, "error": "接口未返回数据，请检查 cookie 是否失效"}, 502)
         save_snapshot(captured, rows, raw_classic, raw_web, bool(cookie))
         normalized = replace_bonds(rows, captured)
@@ -501,6 +510,7 @@ def api_fetch():
             "message": "游客模式仅返回部分数据" if not cookie else "采集完成",
         })
     except Exception as e:
+        log_fetch_error("jsl_fetch", "", "", e, JSL_CLASSIC)
         return jresp({"ok": False, "error": f"{type(e).__name__}: {e}"}, 500)
 
 
@@ -643,6 +653,9 @@ def api_score_refresh():
             amp = amplitude_of(closes)
             if amp is None:
                 failed.append(t["code"])
+                log_fetch_error("score_amplitude", t["code"], t["name"],
+                                "无有效收盘价或区间最高/最低计算失败",
+                                f"正股 {sc} · 价格点数 {len(closes)} · 缓存命中 {has_today}")
                 continue
             vs = vol_score(amp)
             with db() as conn:
@@ -655,8 +668,10 @@ def api_score_refresh():
             success += 1
             if not has_today:
                 time.sleep(0.2 + random.random() * 0.1)  # 200-300ms 随机延迟
-        except Exception:
+        except Exception as e:
             failed.append(t["code"])
+            log_fetch_error("score_amplitude", t["code"], t["name"], e,
+                            f"正股 {sc} · 缓存命中 {has_today} · {SOHU_HIS}")
     with db() as conn:
         conn.execute(
             "INSERT INTO amplitude_runs(captured_at,start_date,end_date,code_count,success_count,raw_note) "
