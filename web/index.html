@@ -168,7 +168,7 @@ code{background:#f1f5f9;padding:1px 5px;border-radius:4px;font-size:12px;color:#
   <div><div class="sbar-title" id="sbarTitle">三线-复式</div><div class="hint" id="sbarDesc"></div></div>
   <div class="spacer"></div>
   <button class="btn sm" data-action="goto-io">导入 / 导出</button>
-  <button class="btn sm" data-action="goto-arch">架构与选型</button>
+  <button class="btn sm" data-action="goto-arch">系统架构</button>
 </div>
 <nav class="tabs" id="strategyTabs">
   <div class="tab active" data-view="overview">策略总览</div>
@@ -332,7 +332,7 @@ code{background:#f1f5f9;padding:1px 5px;border-radius:4px;font-size:12px;color:#
 </section>
 
 <section class="view" id="view-arch">
-  <div class="head"><h2>架构与框架选型</h2><button class="btn sm" data-action="back-strategy">← 返回策略</button><span class="hint">这是原型的组织方式，也是正式版建议的分层</span></div>
+  <div class="head"><h2>系统架构</h2><button class="btn sm" data-action="back-strategy">← 返回策略</button><span class="hint">当前服务的分层结构：数据留档 → 领域计算 → 应用状态 → 页面展示</span></div>
   <div class="card">
     <div class="ch">分层架构</div>
     <div class="cb">
@@ -343,21 +343,6 @@ code{background:#f1f5f9;padding:1px 5px;border-radius:4px;font-size:12px;color:#
         <div class="layer"><div class="t">④ 展示层</div><ul><li>策略子页签</li><li>数据表格</li><li>溯源抽屉</li><li>参数面板</li></ul></div>
       </div>
       <div class="note">关键设计：<b>评分与三线计算全部是纯函数</b>（原始记录 + 参数 → 评分与价格线），任何结果都能用「原始数据 + 参数 + 规则版本」重放，这是数据可追溯的技术基础。</div>
-    </div>
-  </div>
-  <div class="card">
-    <div class="ch">框架选型对比 <span class="badge">供你决策</span></div>
-    <div class="cb">
-      <table>
-        <thead><tr><th>方案</th><th>上手成本</th><th>表格/图表生态</th><th>多策略扩展</th><th>部署</th><th>适合场景</th></tr></thead>
-        <tbody>
-          <tr><td><b>原生单文件 HTML/JS</b><br><span class="hint">本原型</span></td><td>最低，无需构建</td><td>需手写，复杂交互吃力</td><td>靠约定组织，规模大了易乱</td><td>双击打开 / 静态托管</td><td>验证交互、给需求方看效果</td></tr>
-          <tr><td><b>Vue 3 + Vite</b></td><td>低，中文资料多</td><td>Element Plus 表格成熟</td><td>组件化 + 策略注册清晰</td><td>静态站点，一条命令</td><td><b>个人 / 小团队正式版首选</b></td></tr>
-          <tr><td><b>React + Vite</b></td><td>中等，JSX 门槛</td><td>Ant Design / AG Grid 强</td><td>插件化最灵活</td><td>静态站点，CI 友好</td><td>团队大、后续要接后端</td></tr>
-          <tr><td><b>低代码平台</b></td><td>低</td><td>受平台限制</td><td>规则复杂时难维护</td><td>依赖平台</td><td>纯内部轻量看板</td></tr>
-        </tbody>
-      </table>
-      <div class="rec">建议路径：先用本原型确认交互，确认后按 <b>Vue 3 + Vite + TypeScript</b> 落地，策略以独立模块注册，评分引擎保持纯函数并单独写测试。</div>
     </div>
   </div>
 </section>
