@@ -1,0 +1,548 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""可转债策略本地服务：集思录数据采集 -> 标准化 -> SQLite 入库 -> 供前端调用。
+
+启动: python app.py    默认 http://127.0.0.1:8765
+数据: data/cb_strategy.db（快照 + 标准化表）
+配置: data/config.json（仅本地保存 cookie，不写入前端）
+"""
+import csv
+import io
+import json
+import os
+import sqlite3
+import subprocess
+import sys
+import time
+from datetime import datetime, timedelta
+from pathlib import Path
+
+import requests
+from flask import Flask, Response, request, send_from_directory
+
+BASE = Path(__file__).resolve().parent
+DATA_DIR = BASE / "data"
+WEB_DIR = BASE / "web"
+DB_PATH = DATA_DIR / "cb_strategy.db"
+CONFIG_PATH = DATA_DIR / "config.json"
+DATA_DIR.mkdir(exist_ok=True)
+WEB_DIR.mkdir(exist_ok=True)
+
+JSL_CLASSIC = "https://www.jisilu.cn/data/cbnew/cb_list_new/"
+JSL_WEB = "https://www.jisilu.cn/webapi/cb/list/"
+JSL_PAGE = "https://www.jisilu.cn/web/data/cb/list"
+
+HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                  "(KHTML, like Gecko) Chrome/124.0 Safari/537.36",
+    "Accept": "application/json, text/javascript, */*; q=0.01",
+    "Referer": JSL_PAGE,
+    "X-Requested-With": "XMLHttpRequest",
+}
+
+RATING_SCORE = {"AAA": 10, "AA+": 9, "AA": 8, "AA-": 7, "A+": 6, "A": 4, "A-": 2}
+MEMBER_FIELDS = ["bond_value", "option_value", "fund_rt", "volatility_rate", "put_ytm_rt"]
+
+app = Flask(__name__, static_folder=None)
+try:
+    app.json.ensure_ascii = False
+except Exception:
+    pass
+
+
+def jresp(obj, status=200):
+    return Response(json.dumps(obj, ensure_ascii=False), status=status, mimetype="application/json; charset=utf-8")
+
+
+def now_str():
+    return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+
+# ---------- 配置 ----------
+def load_config():
+    try:
+        return json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+
+
+def save_config(cfg):
+    CONFIG_PATH.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def masked_cookie(cookie):
+    if not cookie:
+        return ""
+    if len(cookie) <= 12:
+        return cookie[:4] + "****"
+    return cookie[:8] + "****" + cookie[-4:]
+
+
+# ---------- 数据库 ----------
+FIELDS = [
+    "id", "code", "name", "price", "change", "stock_code", "stock_name", "stock_price",
+    "stock_change", "pb", "convert_price", "convert_value", "premium", "dual_low",
+    "bond_value", "rating", "option_value", "cb_vol", "amplitude", "put_trigger",
+    "redeem_trigger", "convert_ratio", "fund_holding", "maturity", "remain_year",
+    "scale", "volume", "turnover", "ytm", "put_ytm", "last_time", "rating_score",
+    "vol_score", "member_fields", "source", "captured_at", "raw_cell",
+]
+
+
+def db():
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def init_db():
+    with db() as conn:
+        conn.execute("""
+        CREATE TABLE IF NOT EXISTS bonds (
+            id INTEGER PRIMARY KEY, code TEXT UNIQUE, name TEXT, price REAL, change REAL,
+            stock_code TEXT, stock_name TEXT, stock_price REAL, stock_change REAL, pb REAL,
+            convert_price TEXT, convert_value REAL, premium REAL, dual_low REAL,
+            bond_value REAL, rating TEXT, option_value REAL, cb_vol REAL, amplitude REAL,
+            put_trigger REAL, redeem_trigger REAL, convert_ratio REAL, fund_holding REAL,
+            maturity TEXT, remain_year REAL, scale REAL, volume REAL, turnover REAL,
+            ytm REAL, put_ytm REAL, last_time TEXT, rating_score INTEGER, vol_score INTEGER,
+            member_fields TEXT, source TEXT, captured_at TEXT
+        )""")
+        conn.execute("""
+        CREATE TABLE IF NOT EXISTS snapshots (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, captured_at TEXT, source TEXT,
+            record_count INTEGER, cookie_on INTEGER, raw_classic TEXT, raw_web TEXT
+        )""")
+        conn.execute("""
+        CREATE TABLE IF NOT EXISTS price_series (
+            code TEXT, trade_date TEXT, close REAL, captured_at TEXT,
+            PRIMARY KEY(code, trade_date)
+        )""")
+        conn.execute("""
+        CREATE TABLE IF NOT EXISTS amplitude_runs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, captured_at TEXT, start_date TEXT,
+            end_date TEXT, code_count INTEGER, success_count INTEGER, raw_note TEXT
+        )""")
+        cols = [r["name"] for r in conn.execute("PRAGMA table_info(bonds)")]
+        if "raw_cell" not in cols:
+            conn.execute("ALTER TABLE bonds ADD COLUMN raw_cell TEXT")
+        empty = conn.execute("SELECT COUNT(*) c FROM bonds WHERE raw_cell IS NULL OR raw_cell=''").fetchone()["c"]
+        if empty:
+            snap = conn.execute("SELECT raw_classic FROM snapshots ORDER BY id DESC LIMIT 1").fetchone()
+            if snap and snap["raw_classic"]:
+                try:
+                    for r in json.loads(snap["raw_classic"]).get("rows", []):
+                        cell = r.get("cell", {})
+                        conn.execute("UPDATE bonds SET raw_cell=? WHERE code=?",
+                                     (json.dumps(cell, ensure_ascii=False), str(cell.get("bond_id"))))
+                except Exception:
+                    pass
+
+
+# ---------- 标准化 ----------
+def num(v):
+    if v is None or v == "" or v == "buy" or v == "--":
+        return None
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return None
+
+
+def pct(v):
+    """集思录百分数 -> xlsm 小数口径（0.0249 = 2.49%）"""
+    n = num(v)
+    return None if n is None else round(n / 100.0, 6)
+
+
+def rating_score(r):
+    return RATING_SCORE.get(str(r or "").upper().strip(), 0)
+
+
+def vol_score(amp):
+    if amp is None:
+        return 0
+    if amp > 5:
+        return 10
+    if amp > 3:
+        return 8
+    if amp > 2:
+        return 6
+    if amp > 1:
+        return 4
+    if amp > 0.6:
+        return 2
+    return 0
+
+
+def normalize(cell, idx, captured):
+    rating = cell.get("rating_cd")
+    amp = num(cell.get("volatility_rate"))
+    return {
+        "id": idx,
+        "code": str(cell.get("bond_id") or ""),
+        "name": cell.get("bond_nm"),
+        "price": num(cell.get("price")),
+        "change": pct(cell.get("increase_rt")),
+        "stock_code": str(cell.get("stock_id") or ""),
+        "stock_name": cell.get("stock_nm"),
+        "stock_price": num(cell.get("sprice")),
+        "stock_change": pct(cell.get("sincrease_rt")),
+        "pb": num(cell.get("pb")),
+        "convert_price": str(cell.get("convert_price") or ""),
+        "convert_value": num(cell.get("convert_value")),
+        "premium": pct(cell.get("premium_rt")),
+        "dual_low": num(cell.get("dblow")),
+        "bond_value": num(cell.get("bond_value")),
+        "rating": rating,
+        "option_value": num(cell.get("option_value")),
+        "cb_vol": amp,
+        "amplitude": amp,
+        "put_trigger": num(cell.get("put_convert_price")),
+        "redeem_trigger": num(cell.get("force_redeem_price")),
+        "convert_ratio": pct(cell.get("convert_amt_ratio")),
+        "fund_holding": num(cell.get("fund_rt")),
+        "maturity": cell.get("maturity_dt"),
+        "remain_year": num(cell.get("year_left")),
+        "scale": num(cell.get("curr_iss_amt")),
+        "volume": num(cell.get("volume")),
+        "turnover": pct(cell.get("turnover_rt")),
+        "ytm": pct(cell.get("ytm_rt")),
+        "put_ytm": pct(cell.get("put_ytm_rt")),
+        "last_time": cell.get("last_time"),
+        "rating_score": rating_score(rating),
+        "vol_score": vol_score(amp),
+        "member_fields": ",".join(k for k in MEMBER_FIELDS if cell.get(k) == "buy"),
+        "source": "jisilu",
+        "captured_at": captured,
+        "raw_cell": json.dumps(cell, ensure_ascii=False),
+    }
+
+
+def fetch_jsl(cookie=""):
+    headers = dict(HEADERS)
+    if cookie:
+        headers["Cookie"] = cookie
+    classic = requests.get(JSL_CLASSIC, headers=headers, timeout=25)
+    classic.raise_for_status()
+    jc = classic.json()
+    rows = jc.get("rows", [])
+    web_raw = ""
+    try:
+        web_raw = requests.get(JSL_WEB, headers=headers, timeout=25).text
+    except Exception:
+        pass
+    return rows, classic.text, web_raw
+
+
+def save_snapshot(captured, rows, raw_classic, raw_web, cookie_on):
+    with db() as conn:
+        conn.execute(
+            "INSERT INTO snapshots(captured_at,source,record_count,cookie_on,raw_classic,raw_web) VALUES(?,?,?,?,?,?)",
+            (captured, "jisilu/cb_list + webapi", len(rows), 1 if cookie_on else 0, raw_classic, raw_web),
+        )
+
+
+def replace_bonds(rows, captured):
+    normalized = [normalize(r.get("cell", {}), i + 1, captured) for i, r in enumerate(rows)]
+    cols = ",".join(FIELDS)
+    marks = ",".join("?" for _ in FIELDS)
+    with db() as conn:
+        conn.execute("DELETE FROM bonds")
+        conn.executemany(
+            f"INSERT INTO bonds({cols}) VALUES({marks})",
+            [tuple(x[k] for k in FIELDS) for x in normalized],
+        )
+    return normalized
+
+
+SOHU_HIS = "https://q.stock.sohu.com/hisHq"
+
+
+def three_year_range():
+    today = datetime.now().date()
+    try:
+        start = today.replace(year=today.year - 3)
+    except ValueError:
+        start = today.replace(year=today.year - 3, day=28)
+    return start.strftime("%Y%m%d"), today.strftime("%Y%m%d")
+
+
+def fetch_sohu_closes(stock_code, start, end):
+    """解析搜狐 JSONP：hq 数组每项第 3 个字段为收盘价（与原 VBA fields(2) 一致）。"""
+    url = f"{SOHU_HIS}?code=cn_{stock_code}&start={start}&end={end}&stat=1&order=D&period=d&rt=jsonp"
+    r = requests.get(url, headers=HEADERS, timeout=25)
+    r.raise_for_status()
+    text = r.content.decode("gbk", errors="ignore")
+    body = text[text.index("(") + 1:text.rindex(")")]
+    data = json.loads(body)
+    hq = data[0].get("hq", []) if isinstance(data, list) and data else []
+    out = []
+    for row in hq:
+        if len(row) > 2 and row[2] not in (None, "", "-"):
+            out.append((row[0], float(row[2])))
+    return out
+
+
+def amplitude_of(closes):
+    vals = [c for _, c in closes if c and c > 0]
+    if len(vals) < 2:
+        return None
+    lo, hi = min(vals), max(vals)
+    return (hi - lo) / lo
+
+
+FRONT_MAP = {
+    "stock_code": "stockCode", "stock_name": "stockName", "stock_price": "stockPrice",
+    "stock_change": "stockChange", "convert_price": "convertPrice", "convert_value": "convertValue",
+    "dual_low": "dualLow", "bond_value": "bondValue", "option_value": "optionValue",
+    "cb_vol": "cbVol", "put_trigger": "putTrigger", "redeem_trigger": "redeemTrigger",
+    "convert_ratio": "convertRatio", "fund_holding": "fundHolding", "remain_year": "remainYear",
+    "put_ytm": "putYtm", "rating_score": "ratingScore", "vol_score": "volScore",
+}
+
+
+def bonds_payload():
+    captured = ""
+    with db() as conn:
+        rs = conn.execute("SELECT * FROM bonds ORDER BY rating_score DESC, vol_score DESC, id").fetchall()
+        if rs:
+            captured = rs[0]["captured_at"]
+    rows = []
+    for r in rs:
+        d = dict(r)
+        for old, new in FRONT_MAP.items():
+            d[new] = d.get(old)
+        try:
+            d.update(json.loads(d.get("raw_cell") or "{}"))
+        except Exception:
+            pass
+        d["capturedAt"] = captured
+        d["member_fields"] = [x for x in (d.get("member_fields") or "").split(",") if x]
+        rows.append(d)
+    return {
+        "meta": {
+            "datasetName": "集思录可转债（标准化）",
+            "capturedAt": captured,
+            "sourceFile": JSL_PAGE,
+            "sources": [
+                {"name": "集思录经典版 cb_list_new", "covers": "名称/评级/到期/规模等 63 字段", "sheet": "data/cbnew/cb_list_new"},
+                {"name": "集思录新版 webapi/cb/list", "covers": "实时行情交叉校验", "sheet": "webapi/cb/list"},
+            ],
+            "formula": "综合分 = 评级分 × 0.7 + 振幅分 × 0.3（评级分/振幅分按原 VBA 分档规则计算）",
+            "note": "百分数已统一折算为小数口径；会员字段未登录时为 null",
+        },
+        "rows": rows,
+    }
+
+
+# ---------- 路由 ----------
+@app.route("/")
+def index():
+    return send_from_directory(WEB_DIR, "index.html")
+
+
+@app.route("/web/<path:name>")
+def web_file(name):
+    return send_from_directory(WEB_DIR, name)
+
+
+@app.route("/api/status")
+def api_status():
+    cfg = load_config()
+    cookie = cfg.get("cookie", "")
+    with db() as conn:
+        count = conn.execute("SELECT COUNT(*) AS c FROM bonds").fetchone()["c"]
+        last = conn.execute("SELECT captured_at, record_count, cookie_on FROM snapshots ORDER BY id DESC LIMIT 1").fetchone()
+    return jresp({
+        "cookie_configured": bool(cookie),
+        "cookie_masked": masked_cookie(cookie),
+        "bond_count": count,
+        "last_fetch": last["captured_at"] if last else None,
+        "last_record_count": last["record_count"] if last else 0,
+        "last_cookie_on": bool(last["cookie_on"]) if last else False,
+        "login_url": JSL_PAGE,
+        "server_time": now_str(),
+    })
+
+
+@app.route("/api/bonds")
+def api_bonds():
+    return jresp(bonds_payload())
+
+
+@app.route("/api/fetch", methods=["POST"])
+def api_fetch():
+    cfg = load_config()
+    cookie = cfg.get("cookie", "").strip()
+    captured = now_str()
+    try:
+        rows, raw_classic, raw_web = fetch_jsl(cookie)
+        if not rows:
+            return jresp({"ok": False, "error": "接口未返回数据，请检查 cookie 是否失效"}, 502)
+        save_snapshot(captured, rows, raw_classic, raw_web, bool(cookie))
+        normalized = replace_bonds(rows, captured)
+        blocked = sorted({f for r in normalized for f in (r["member_fields"] or "").split(",") if f})
+        return jresp({
+            "ok": True,
+            "count": len(normalized),
+            "captured_at": captured,
+            "cookie_on": bool(cookie),
+            "member_fields_blocked": blocked,
+            "message": "游客模式仅返回部分数据" if not cookie else "采集完成",
+        })
+    except Exception as e:
+        return jresp({"ok": False, "error": f"{type(e).__name__}: {e}"}, 500)
+
+
+@app.route("/api/config", methods=["GET", "POST"])
+def api_config():
+    cfg = load_config()
+    if request.method == "POST":
+        body = request.get_json(silent=True) or {}
+        if "cookie" in body:
+            cfg["cookie"] = str(body["cookie"]).strip()
+        save_config(cfg)
+    return jresp({
+        "cookie_configured": bool(cfg.get("cookie")),
+        "cookie_masked": masked_cookie(cfg.get("cookie", "")),
+        "config_path": str(CONFIG_PATH),
+        "note": "cookie 仅保存在本地 data/config.json，不会下发到前端",
+    })
+
+
+LOGIN_HELPER = BASE / "login_helper.py"
+LOGIN_STATUS = DATA_DIR / "login_status.json"
+
+
+@app.route("/api/login/start", methods=["POST"])
+def api_login_start():
+    try:
+        if LOGIN_STATUS.exists():
+            st = json.loads(LOGIN_STATUS.read_text(encoding="utf-8"))
+            if st.get("status") in ("waiting", "starting"):
+                return jresp({"ok": True, "message": "登录窗口已打开", "status": st.get("status")})
+        kwargs = {}
+        if os.name == "nt":
+            kwargs["creationflags"] = getattr(subprocess, "CREATE_NEW_CONSOLE", 0)
+        subprocess.Popen([sys.executable, str(LOGIN_HELPER)], cwd=str(BASE),
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **kwargs)
+        return jresp({"ok": True, "message": "正在打开登录浏览器", "status": "starting"})
+    except Exception as e:
+        return jresp({"ok": False, "error": f"{type(e).__name__}: {e}"}, 500)
+
+
+@app.route("/api/login/status")
+def api_login_status():
+    try:
+        st = json.loads(LOGIN_STATUS.read_text(encoding="utf-8"))
+    except Exception:
+        st = {"status": "idle", "message": "尚未启动自动登录"}
+    return jresp(st)
+
+
+@app.route("/api/snapshots")
+def api_snapshots():
+    with db() as conn:
+        rs = conn.execute(
+            "SELECT id,captured_at,source,record_count,cookie_on,length(raw_classic) AS raw_size "
+            "FROM snapshots ORDER BY id DESC LIMIT 30"
+        ).fetchall()
+    return jresp({"rows": [dict(r) for r in rs]})
+
+
+@app.route("/api/score/refresh", methods=["POST"])
+def api_score_refresh():
+    """重算价格分：抓正股近3年收盘价 -> 振幅 -> 分档，并写回 bonds 表。"""
+    body = request.get_json(silent=True) or {}
+    limit = int(body.get("limit", 0) or 0)
+    with db() as conn:
+        targets = [dict(x) for x in conn.execute(
+            "SELECT DISTINCT stock_code, code, name FROM bonds "
+            "WHERE stock_code IS NOT NULL AND stock_code <> '' ORDER BY code")]
+    if limit > 0:
+        targets = targets[:limit]
+    start, end = three_year_range()
+    captured = now_str()
+    success, failed = 0, []
+    for t in targets:
+        try:
+            closes = fetch_sohu_closes(t["stock_code"], start, end)
+            amp = amplitude_of(closes)
+            if amp is None:
+                failed.append(t["code"])
+                continue
+            vs = vol_score(amp)
+            with db() as conn:
+                conn.execute("UPDATE bonds SET amplitude=?, vol_score=? WHERE code=?",
+                             (amp, vs, t["code"]))
+                conn.executemany(
+                    "INSERT OR REPLACE INTO price_series(code,trade_date,close,captured_at) VALUES(?,?,?,?)",
+                    [(t["code"], d, c, captured) for d, c in closes])
+            success += 1
+            time.sleep(0.05)
+        except Exception:
+            failed.append(t["code"])
+    with db() as conn:
+        conn.execute(
+            "INSERT INTO amplitude_runs(captured_at,start_date,end_date,code_count,success_count,raw_note) "
+            "VALUES(?,?,?,?,?,?)",
+            (captured, start, end, len(targets), success, json.dumps(failed, ensure_ascii=False)))
+    return jresp({
+        "ok": True, "success": success, "failed": failed, "total": len(targets),
+        "start_date": start, "end_date": end, "captured_at": captured,
+        "formula": "振幅 = (区间最高收盘价 - 最低收盘价) / 最低收盘价；分档 0.6/1/2/3/5",
+    })
+
+
+@app.route("/api/score/status")
+def api_score_status():
+    with db() as conn:
+        rs = conn.execute("SELECT * FROM amplitude_runs ORDER BY id DESC LIMIT 10").fetchall()
+        pts = conn.execute("SELECT COUNT(*) AS c FROM price_series").fetchone()["c"]
+    return jresp({"price_points": pts, "rows": [dict(r) for r in rs]})
+
+
+@app.route("/api/export")
+def api_export():
+    payload = bonds_payload()
+    fmt = request.args.get("format", "csv").lower()
+    if fmt == "json":
+        return Response(
+            json.dumps(payload, ensure_ascii=False, indent=2),
+            mimetype="application/json; charset=utf-8",
+            headers={"Content-Disposition": "attachment; filename=jisilu_bonds.json"},
+        )
+    out = io.StringIO()
+    cols = [
+        ("code", "代码"), ("name", "名称"), ("price", "现价"), ("change", "涨跌幅"),
+        ("stock_code", "正股代码"), ("stock_name", "正股名称"), ("stock_price", "正股价"),
+        ("pb", "正股PB"), ("convert_price", "转股价"), ("convert_value", "转股价值"),
+        ("premium", "转股溢价率"), ("dual_low", "双低"), ("bond_value", "纯债价值"),
+        ("rating", "评级"), ("option_value", "期权价值"), ("amplitude", "正股振幅"),
+        ("put_trigger", "回售触发价"), ("redeem_trigger", "强赎触发价"),
+        ("convert_ratio", "转债流通市值占比"), ("fund_holding", "基金持仓"),
+        ("maturity", "到期时间"), ("remain_year", "剩余年限"), ("scale", "剩余规模（亿）"),
+        ("volume", "成交额（万）"), ("turnover", "换手率"), ("ytm", "到期税前收益"),
+        ("put_ytm", "回售收益"), ("rating_score", "评级分"), ("vol_score", "振幅分"),
+        ("captured_at", "采集时间"),
+    ]
+    w = csv.writer(out)
+    w.writerow([c[1] for c in cols])
+    for r in payload["rows"]:
+        w.writerow([r.get(c[0]) if r.get(c[0]) is not None else "" for c in cols])
+    return Response(
+        "\ufeff" + out.getvalue(),
+        mimetype="text/csv; charset=utf-8",
+        headers={"Content-Disposition": "attachment; filename=jisilu_bonds.csv"},
+    )
+
+
+if __name__ == "__main__":
+    init_db()
+    print("=" * 60)
+    print("可转债策略本地服务已启动")
+    print("打开浏览器访问: http://127.0.0.1:8765")
+    print("停止服务: 在本窗口按 Ctrl+C")
+    print("=" * 60)
+    app.run(host="127.0.0.1", port=8765, debug=False, threaded=True)

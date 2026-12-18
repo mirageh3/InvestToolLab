@@ -1,0 +1,7 @@
+data/
+__pycache__/
+*.pyc
+*.zip
+.DS_Store
+.idea/
+.vscode/

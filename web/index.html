@@ -1,0 +1,2421 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>策略实验室 · 前端框架参考原型</title>
+<style>
+:root{--bg:#f4f6f9;--card:#fff;--ink:#1f2937;--muted:#6b7280;--line:#e5e7eb;--brand:#0f766e;--brand2:#0ea5e9;--up:#dc2626;--down:#16a34a;--shadow:0 1px 3px rgba(15,23,42,.08),0 4px 12px rgba(15,23,42,.04)}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--ink);font-size:14px;line-height:1.55}
+.app{height:100vh;display:flex;flex-direction:column}
+header{height:58px;background:#fff;border-bottom:1px solid var(--line);display:flex;align-items:center;padding:0 22px;gap:16px;flex-shrink:0}
+.logo{width:30px;height:30px;border-radius:8px;background:linear-gradient(135deg,var(--brand),var(--brand2));color:#fff;display:grid;place-items:center;font-weight:700;font-size:15px}
+h1{font-size:16px;font-weight:650;letter-spacing:.3px}
+.sub{color:var(--muted);font-size:12px;border-left:1px solid var(--line);padding-left:14px}
+.spacer{flex:1}
+.pill{display:inline-flex;align-items:center;gap:6px;background:#f0fdfa;color:var(--brand);border:1px solid #ccfbf1;border-radius:99px;padding:4px 11px;font-size:12px;font-weight:600}
+.dot{width:6px;height:6px;border-radius:50%;background:var(--brand)}
+.btn{border:1px solid var(--line);background:#fff;border-radius:7px;padding:7px 13px;font-size:13px;color:var(--ink);cursor:pointer;font-weight:500}
+.btn:hover{border-color:var(--brand);color:var(--brand)}
+.btn.primary{background:var(--brand);border-color:var(--brand);color:#fff}
+.btn.sm{padding:4px 9px;font-size:12px}
+.body{display:flex;flex:1;min-height:0}
+aside{width:216px;flex-shrink:0;background:#fff;border-right:1px solid var(--line);padding:15px 12px;overflow-y:auto;transition:width .18s,padding .18s}
+aside.collapsed{width:62px;padding:14px 8px}
+.side-head{display:flex;align-items:center;justify-content:space-between;padding:0 3px 8px 9px}
+aside.collapsed .side-head{justify-content:center;padding:0 0 10px}
+.side-head .sec-t{margin:0;padding:0}
+.collapse-btn{border:1px solid var(--line);background:#fff;border-radius:6px;width:24px;height:24px;cursor:pointer;color:var(--muted);font-size:14px;line-height:1;display:grid;place-items:center;flex-shrink:0}
+.collapse-btn:hover{color:var(--brand);border-color:var(--brand)}
+.sec-t{font-size:11px;color:var(--muted);font-weight:700;letter-spacing:1px;padding:0 9px;margin:8px 0 9px;text-transform:uppercase}
+.strat{display:flex;align-items:center;gap:9px;padding:10px;border-radius:8px;cursor:pointer;margin-bottom:4px;border:1px solid transparent}
+.strat:hover{background:#f8fafc}
+.strat.active{background:#f0fdfa;border-color:#ccfbf1}
+.strat .ic{width:26px;height:26px;border-radius:6px;background:#eef2ff;color:#4f46e5;display:grid;place-items:center;font-size:12px;font-weight:700;flex-shrink:0}
+.strat.active .ic{background:var(--brand);color:#fff}
+.strat .nm{font-weight:600;font-size:13px}
+.strat .ds{font-size:11px;color:var(--muted)}
+.tag{font-size:10px;padding:1px 6px;border-radius:4px;background:#f1f5f9;color:var(--muted);margin-left:auto}
+.tag.on{background:#dcfce7;color:#15803d}
+.divider{height:1px;background:var(--line);margin:14px 9px}
+aside.collapsed .sec-t,aside.collapsed .strat .txt,aside.collapsed .tag,aside.collapsed .divider{display:none}
+aside.collapsed .strat{justify-content:center;padding:9px 0}
+main{flex:1;min-width:0;overflow-y:auto;padding:18px 24px 40px}
+.strategy-bar{display:flex;align-items:center;gap:11px;margin-bottom:13px}
+.sbar-ic{width:36px;height:36px;border-radius:9px;background:var(--brand);color:#fff;display:grid;place-items:center;font-weight:700;font-size:16px;flex-shrink:0}
+.sbar-title{font-size:17px;font-weight:700;line-height:1.2}
+.tabs{display:flex;gap:2px;border-bottom:1px solid var(--line);margin-bottom:18px;flex-wrap:wrap}
+.tab{padding:9px 14px;cursor:pointer;font-size:13px;color:var(--muted);border-bottom:2px solid transparent;font-weight:600;white-space:nowrap}
+.tab:hover{color:var(--brand)}
+.tab.active{color:var(--brand);border-bottom-color:var(--brand)}
+.view{display:none}.view.active{display:block}
+.head{display:flex;align-items:baseline;gap:12px;margin-bottom:13px;flex-wrap:wrap}
+h2{font-size:17px;font-weight:650}
+h3{font-size:13px;font-weight:650}
+.hint{font-size:12px;color:var(--muted)}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:12px;margin-bottom:16px}
+.kpi{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px;box-shadow:var(--shadow)}
+.kpi .lb{font-size:12px;color:var(--muted);margin-bottom:6px}
+.kpi .v{font-size:23px;font-weight:700;letter-spacing:-.5px}
+.kpi .s{font-size:11px;color:var(--muted);margin-top:3px}
+.grid2{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(280px,.8fr);gap:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;box-shadow:var(--shadow);overflow:hidden;margin-bottom:16px}
+.card>.ch{padding:13px 16px;border-bottom:1px solid var(--line);font-weight:650;font-size:14px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.card>.ch .badge{font-size:11px;color:var(--muted);font-weight:400}
+.card>.cb{padding:16px}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{background:#f8fafc;color:var(--muted);font-weight:600;text-align:left;padding:9px 11px;border-bottom:1px solid var(--line);white-space:nowrap;position:sticky;top:0;z-index:1}
+td{padding:9px 11px;border-bottom:1px solid #f1f5f9;white-space:nowrap}
+tr:last-child td{border-bottom:none}
+tbody tr:hover{background:#f8fafc}
+.num{text-align:right;font-variant-numeric:tabular-nums}
+.up{color:var(--up)}.down{color:var(--down)}
+.score{font-weight:700;color:var(--brand)}
+.rating{display:inline-block;padding:1px 7px;border-radius:4px;background:#eff6ff;color:#1d4ed8;font-size:11px;font-weight:700}
+.ladder{display:inline-block;padding:2px 8px;border-radius:5px;font-size:11px;font-weight:600}
+.l1{background:#fee2e2;color:#b91c1c}.l2{background:#ffedd5;color:#c2410c}.l3{background:#e0f2fe;color:#0369a1}.lx{background:#f1f5f9;color:var(--muted)}
+.ctrl{display:flex;align-items:center;gap:10px;margin-bottom:14px}
+.ctrl label{font-size:12px;color:var(--muted);min-width:92px}
+input[type=number],input[type=text],select{border:1px solid var(--line);border-radius:6px;padding:6px 9px;font-size:13px;font-family:inherit;outline:none;background:#fff}
+input:focus,select:focus{border-color:var(--brand2);box-shadow:0 0 0 2px rgba(14,165,233,.12)}
+input[type=range]{flex:1;accent-color:var(--brand)}
+.toolbar{display:flex;gap:9px;align-items:center;flex-wrap:wrap;padding:12px 16px;border-bottom:1px solid var(--line)}
+.pager{display:flex;justify-content:flex-end;align-items:center;gap:9px;padding:12px 16px;color:var(--muted);font-size:12px}
+.bar-row{display:flex;align-items:center;gap:9px;margin-bottom:8px;font-size:12px}
+.bar-row .lbl{width:90px;color:var(--muted)}
+.bar-track{flex:1;height:15px;background:#f1f5f9;border-radius:4px;overflow:hidden}
+.bar-fill{height:100%;background:linear-gradient(90deg,var(--brand2),var(--brand));border-radius:4px}
+.bar-row .cnt{width:34px;text-align:right;font-weight:600}
+.rule{background:#f8fafc;border:1px solid var(--line);border-radius:8px;padding:11px 13px;margin-bottom:9px;font-size:12px;line-height:1.8}
+.rule b{color:var(--brand)}
+.rule-box{border:1px solid var(--line);border-radius:8px;padding:11px 13px;background:#f8fafc;font-size:12px}
+.rule-box b{color:var(--brand);display:block;margin-bottom:3px;font-size:13px}
+.grid4{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-bottom:15px}
+.drawer-mask{position:fixed;inset:0;background:rgba(15,23,42,.35);opacity:0;pointer-events:none;transition:opacity .2s;z-index:40}
+.drawer-mask.open{opacity:1;pointer-events:auto}
+.drawer{position:fixed;right:0;top:0;bottom:0;width:min(560px,94vw);background:#fff;z-index:41;transform:translateX(102%);transition:transform .22s;box-shadow:-8px 0 30px rgba(15,23,42,.14);display:flex;flex-direction:column}
+.drawer.open{transform:translateX(0)}
+.drawer .dh{padding:16px 20px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px}
+.drawer .dc{padding:18px 20px;overflow-y:auto;flex:1}
+.close{margin-left:auto;border:none;background:none;font-size:22px;cursor:pointer;color:var(--muted);line-height:1}
+.chain{display:flex;align-items:center;gap:6px;margin:12px 0 18px;flex-wrap:wrap}
+.node{background:#f0fdfa;border:1px solid #ccfbf1;border-radius:7px;padding:7px 10px;font-size:11px;font-weight:600;color:var(--brand)}
+.node small{display:block;color:var(--muted);font-weight:400;margin-top:2px}
+.arrow{color:#94a3b8}
+.kv{display:grid;grid-template-columns:1fr 1fr;gap:0;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.kv div{padding:8px 11px;border-bottom:1px solid var(--line);font-size:12px}
+.kv div:nth-child(odd){background:#f8fafc;color:var(--muted)}
+.formula{background:#f8fafc;border-left:3px solid var(--brand);padding:12px 14px;border-radius:0 7px 7px 0;margin:12px 0;font-family:ui-monospace,Consolas,monospace;font-size:12px;line-height:1.9}
+.formula .hl{color:var(--brand);font-weight:700}
+.drop{border:2px dashed #cbd5e1;border-radius:10px;padding:26px;text-align:center;color:var(--muted);cursor:pointer;background:#fafcfe}
+.drop:hover,.drop.over{border-color:var(--brand);background:#f0fdfa;color:var(--brand)}
+.logline{font-family:ui-monospace,Consolas,monospace;font-size:12px}
+.arch{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:14px 0}
+.layer{border:1px solid var(--line);border-radius:9px;padding:13px;background:#fff}
+.layer .t{font-weight:700;color:var(--brand);font-size:13px;margin-bottom:8px}
+.layer ul{list-style:none;font-size:12px;color:var(--muted)}
+.layer li{padding:3px 0;border-bottom:1px dashed #eef2f7}
+.layer li:last-child{border:none}
+.note{background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:11px 14px;font-size:12px;color:#92400e;margin:12px 0}
+.rec{background:#f0fdfa;border:1px solid #ccfbf1;border-radius:8px;padding:12px 14px;font-size:13px;color:#115e59;margin-top:12px}
+.groups{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.group-card{border:1px solid var(--line);border-radius:9px;overflow:hidden}
+.group-card .gh{padding:11px 13px;color:#fff;font-weight:700;font-size:13px;display:flex;justify-content:space-between}
+.group-card .gb{padding:10px 13px;font-size:12px}
+.group-card li{list-style:none;padding:5px 0;border-bottom:1px dashed #eef2f7;display:flex;justify-content:space-between;gap:8px}
+.group-card li:last-child{border:none}
+.group-card li span:last-child{color:var(--muted);font-variant-numeric:tabular-nums}
+.modal-mask{position:fixed;inset:0;background:rgba(15,23,42,.42);opacity:0;pointer-events:none;transition:opacity .18s;z-index:60}
+.modal-mask.open{opacity:1;pointer-events:auto}
+.modal{position:fixed;left:50%;top:50%;transform:translate(-50%,-46%) scale(.98);width:min(450px,94vw);background:#fff;border-radius:12px;z-index:61;opacity:0;pointer-events:none;transition:all .18s;box-shadow:0 20px 60px rgba(15,23,42,.25)}
+.modal.open{opacity:1;pointer-events:auto;transform:translate(-50%,-50%) scale(1)}
+.modal .mh{padding:15px 18px;border-bottom:1px solid var(--line);font-weight:700;display:flex;align-items:center}
+.modal .mb{padding:18px}
+.modal .mf{padding:13px 18px;border-top:1px solid var(--line);display:flex;justify-content:flex-end;gap:9px}
+.fr{margin-bottom:13px}
+.fr label{display:block;font-size:12px;color:var(--muted);margin-bottom:5px}
+.fr input,.fr select{width:100%}
+.fr .ro{padding:8px 10px;background:#f8fafc;border-radius:6px;font-size:13px}
+.alert-box{border-radius:8px;padding:11px 13px;margin-bottom:14px;font-size:12px;background:#fef2f2;border:1px solid #fecaca;color:#991b1b;line-height:1.9}
+.alert-box.ok{background:#f0fdf4;border-color:#bbf7d0;color:#166534}
+.alert-box.idle{background:#f8fafc;border-color:var(--line);color:var(--muted)}
+code{background:#f1f5f9;padding:1px 5px;border-radius:4px;font-size:12px;color:#0f172a}
+@media(max-width:1100px){.grid2{grid-template-columns:1fr}.arch{grid-template-columns:repeat(2,1fr)}.groups{grid-template-columns:1fr}aside{width:180px}}
+</style>
+</head>
+<body>
+<div class="app">
+<header>
+  <div class="logo">策</div><h1>策略实验室</h1>
+  <div class="sub">前端框架参考原型 · 数据可追溯 / 可导入导出 / 多策略扩展</div>
+  <div class="spacer"></div>
+  <span class="pill"><span class="dot"></span><span id="dataStatus">—</span></span>
+</header>
+<div class="body">
+<aside id="sidebar">
+  <div class="side-head">
+    <span class="sec-t">策略列表</span>
+    <button class="collapse-btn" id="collapseBtn" data-action="toggle-sidebar" title="收缩菜单">«</button>
+  </div>
+  <div id="strategyList"></div>
+  <div class="divider"></div>
+  <div class="strat" data-action="new-strategy"><div class="ic">＋</div><div class="txt"><div class="nm">新增策略</div><div class="ds">演示插件式接入</div></div></div>
+</aside>
+<main>
+<div class="strategy-bar" id="strategyBar">
+  <div class="sbar-ic" id="sbarIc">三</div>
+  <div><div class="sbar-title" id="sbarTitle">三线-复式</div><div class="hint" id="sbarDesc"></div></div>
+  <div class="spacer"></div>
+  <button class="btn sm" data-action="goto-io">导入 / 导出</button>
+  <button class="btn sm" data-action="goto-arch">架构与选型</button>
+</div>
+<nav class="tabs" id="strategyTabs">
+  <div class="tab active" data-view="overview">策略总览</div>
+  <div class="tab" data-view="all-bonds">全部可转债</div>
+  <div class="tab" data-view="scoring">评分计算</div>
+  <div class="tab" data-view="lines">三线划线</div>
+  <div class="tab" data-view="compound">复式计算</div>
+</nav>
+
+<section class="view active" id="view-overview">
+  <div class="kpis" id="kpis"></div>
+  <div class="grid2">
+    <div class="card">
+      <div class="ch">三线候选清单 <span class="badge" id="pickCount"></span></div>
+      <div style="max-height:460px;overflow:auto"><table id="pickTable"></table></div>
+    </div>
+    <div>
+      <div class="card">
+        <div class="ch">参数设置 <span class="badge">调整后全部页签实时重算</span></div>
+        <div class="cb" id="params"></div>
+      </div>
+      <div class="card">
+        <div class="ch">评分分布</div>
+        <div class="cb" id="dist"></div>
+      </div>
+    </div>
+  </div>
+  <div class="card">
+    <div class="ch">策略说明 <span class="badge">来自原工作簿「策略说明」工作表</span></div>
+    <div class="cb">
+      <div class="rule"><b>策略一 · 三线-复式</b>取 jsl 转债数据-定制版，强制分散；转债评级 70% + 波动率 30%，划三线，筛选综合评分不低于 7 分作为标的；生成评分并复制到结果页，可刷新行情更新三线满足情况。</div>
+      <div class="rule">评分 <b>≥8.5</b>：回撤 <b>1% / 3% / 5%</b>　·　评分 <b>≥8</b>：回撤 <b>2% / 4% / 6%</b>　·　评分 <b>≥7.5</b>：回撤 <b>2.5% / 4.5% / 6.5%</b>　·　评分 <b>≥7</b>：回撤 <b>4% / 6% / 8%</b></div>
+      <div class="rule">合计 <b>20</b> 个转债，按 <b>3 : 4 : 3</b> 分配三线；评级分档 AAA=10 / AA+=9 / AA=8 / AA−=7 / A+=6 / A=4 / A−=2。</div>
+      <div class="rule"><b>策略二 · 双低轮动</b>原表仅有标题，规则未展开；正式版可作为独立策略模块接入。</div>
+    </div>
+  </div>
+</section>
+
+<section class="view" id="view-all-bonds">
+  <div class="head"><h2>全部可转债</h2><span class="hint">数据来自集思录，经后端标准化入库；点击表头排序，点击「溯源」查看计算过程</span></div>
+  <div class="card">
+    <div class="ch">数据源 <span class="badge" id="dsStatus">检测中…</span></div>
+    <div class="cb" style="display:flex;gap:9px;flex-wrap:wrap;align-items:center">
+      <span class="hint" id="dsDetail">—</span>
+      <div class="spacer"></div>
+      <button class="btn sm primary" data-action="fetch-remote">刷新集思录数据</button>
+      <button class="btn sm" data-action="auto-login">自动登录获取 Cookie</button>
+      <button class="btn sm" data-action="config-cookie">手动配置 Cookie</button>
+      <button class="btn sm" data-action="export-server">后端导出 CSV</button>
+    </div>
+  </div>
+  <div class="card">
+    <div class="toolbar">
+      <input type="text" id="search" placeholder="搜索代码 / 名称 / 正股…" style="min-width:230px">
+      <select id="ratingFilter"><option value="ALL">全部评级</option></select>
+      <select id="scoreFilter"><option value="ALL">全部评分</option><option value="PASS">仅达标（≥阈值）</option></select>
+      <select id="pageSize">
+        <option value="10">每页 10 条</option>
+        <option value="30">每页 30 条</option>
+        <option value="100">每页 100 条</option>
+        <option value="ALL">全部</option>
+      </select>
+      <div class="grow"></div>
+      <button class="btn sm" data-action="column-settings">列设置</button>
+      <button class="btn sm" data-action="export-csv-view">导出当前视图 CSV</button>
+    </div>
+    <div style="max-height:570px;overflow:auto"><table id="dataTable" style="width:max-content;min-width:100%"></table></div>
+    <div class="pager"><span id="pageInfo"></span>
+      <button class="btn sm" data-action="page-prev">上一页</button>
+      <button class="btn sm" data-action="page-next">下一页</button>
+    </div>
+  </div>
+</section>
+
+<section class="view" id="view-scoring">
+  <div class="head"><h2>评分计算</h2><span class="hint">价格分来自正股近 3 年收盘价，安全分来自评级；历史收盘价入库可追溯</span></div>
+  <div class="card">
+    <div class="ch">评分数据源 <span class="badge" id="scoreStatus">—</span></div>
+    <div class="cb" style="display:flex;gap:9px;align-items:center;flex-wrap:wrap">
+      <span class="hint">价格分 = (区间最高收盘价 − 最低收盘价) / 最低收盘价，按 0.6 / 1 / 2 / 3 / 5 分档；安全分 = 评级；加权 70% + 30%</span>
+      <div class="spacer"></div>
+      <button class="btn sm primary" data-action="score-refresh">重算价格分（抓搜狐行情）</button>
+    </div>
+  </div>
+  <div class="grid4">
+    <div class="rule-box"><b>评级分档（安全）</b>AAA=10 · AA+=9 · AA=8 · AA−=7 · A+=6 · A=4 · A−=2 · 其他=0</div>
+    <div class="rule-box"><b>振幅分档（波动）</b>&gt;5→10 · &gt;3→8 · &gt;2→6 · &gt;1→4 · &gt;0.6→2 · 其余=0</div>
+    <div class="rule-box"><b>综合分公式</b>评级分 × <span id="wT1">0.70</span> + 振幅分 × <span id="wT2">0.30</span></div>
+    <div class="rule-box"><b>入选条件</b>综合分 ≥ <span id="thT">7</span> 分，按评分降序进入候选清单</div>
+  </div>
+  <div class="card">
+    <div class="ch">逐标的评分明细 <span class="badge" id="scoreCount"></span></div>
+    <div style="max-height:560px;overflow:auto"><table id="scoringTable"></table></div>
+  </div>
+</section>
+
+<section class="view" id="view-lines">
+  <div class="head"><h2>三线划线</h2><span class="hint">现价触及任一买点时高亮提示；可手动标记买入，录入日期与金额后自动进入持仓</span></div>
+  <div class="card" style="padding:12px 16px">
+    <div class="ctrl" style="margin:0">
+      <label>模拟行情下探</label>
+      <input type="range" id="dive" min="0" max="20" step="0.5" value="0">
+      <span id="diveV" style="min-width:52px;text-align:right;font-weight:700;color:var(--brand)">0%</span>
+      <span class="hint">拖动模拟现价下跌，实时检验买点提示（不改动原始数据）</span>
+    </div>
+  </div>
+  <div id="buyAlerts"></div>
+  <div class="grid4">
+    <div class="rule-box"><b>≥8.5 分</b>回撤 1% / 3% / 5%</div>
+    <div class="rule-box"><b>≥8 分</b>回撤 2% / 4% / 6%</div>
+    <div class="rule-box"><b>≥7.5 分</b>回撤 2.5% / 4.5% / 6.5%</div>
+    <div class="rule-box"><b>≥7 分</b>回撤 4% / 6% / 8%</div>
+  </div>
+  <div class="card">
+    <div class="ch">三线价格明细 <span class="badge" id="lineCount"></span></div>
+    <div style="max-height:450px;overflow:auto"><table id="linesTable"></table></div>
+  </div>
+  <div class="card">
+    <div class="ch">我的持仓 <span class="badge" id="holdCount"></span>
+      <button class="btn sm" style="margin-left:auto" data-action="export-holdings">导出持仓 CSV</button>
+    </div>
+    <div class="cb" id="holdingsSummary"></div>
+    <div style="max-height:380px;overflow:auto"><table id="holdingsTable"></table></div>
+  </div>
+</section>
+
+<section class="view" id="view-compound">
+  <div class="head"><h2>复式计算</h2><span class="hint">持仓自动同步；按复式点位判断是否触发下一档，可标记卖出并计算剩余未卖</span></div>
+  <div class="note"><b>口径说明（推演，非原表明文）</b>：原表写明「合计 20 个转债，3 : 4 : 3 分配三线」，但未说明 3:4:3 指资金比例还是只数比例。此处按 <b>资金权重 30% / 40% / 30%</b>、对应标的数 6 / 8 / 6 做示意拆分；<b>复式点位</b>按「现价是否触及下一档买点」判断，均可按你的真实规则替换。</div>
+  <div id="compoundSummary"></div>
+  <div class="groups" id="compoundGroups"></div>
+  <div class="card">
+    <div class="ch">持仓与卖出 <span class="badge">买入记录同步至此 · 支持多次部分卖出</span></div>
+    <div class="cb" id="compoundHoldSummary"></div>
+    <div style="max-height:440px;overflow:auto"><table id="compoundHoldTable"></table></div>
+  </div>
+</section>
+
+<section class="view" id="view-io">
+  <div class="head"><h2>数据导入导出</h2><button class="btn sm" data-action="back-strategy">← 返回策略</button><span class="hint">所有导出均携带溯源元数据，导入时做字段校验并留操作日志</span></div>
+  <div class="grid2">
+    <div class="card">
+      <div class="ch">导入数据</div>
+      <div class="cb">
+        <div class="drop" id="drop">点击选择或拖拽文件到此处<br><span style="font-size:11px">支持本原型导出的 CSV / JSON；CSV 表头使用中文名</span></div>
+        <input type="file" id="file" accept=".csv,.json" style="display:none">
+        <div class="note" style="margin-top:14px">导入校验：代码与名称必填 → 分数字段转数值 → 缺失字段置空 → 更新采集批次。原始文件不会修改。</div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="ch">导出数据</div>
+      <div class="cb" style="display:flex;flex-direction:column;gap:9px">
+        <button class="btn" data-action="export-csv-all">导出全部数据 · CSV</button>
+        <button class="btn" data-action="export-json">导出全部数据 · JSON（含溯源）</button>
+        <button class="btn" data-action="export-config">导出策略配置 · JSON</button>
+        <button class="btn" data-action="export-picks">导出三线候选清单 · CSV</button>
+      </div>
+    </div>
+  </div>
+  <div class="card"><div class="ch">操作日志 <span class="badge">可追溯的导入/导出记录</span></div><table id="logTable"></table></div>
+</section>
+
+<section class="view" id="view-arch">
+  <div class="head"><h2>架构与框架选型</h2><button class="btn sm" data-action="back-strategy">← 返回策略</button><span class="hint">这是原型的组织方式，也是正式版建议的分层</span></div>
+  <div class="card">
+    <div class="ch">分层架构</div>
+    <div class="cb">
+      <div class="arch">
+        <div class="layer"><div class="t">① 数据层</div><ul><li>CSV / Excel 导入</li><li>JSON 快照</li><li>行情接口适配</li><li>原始数据留档</li></ul></div>
+        <div class="layer"><div class="t">② 领域层</div><ul><li>策略插件（可插拔）</li><li>评分引擎（纯函数）</li><li>溯源服务</li><li>三线/复式规则</li></ul></div>
+        <div class="layer"><div class="t">③ 应用层</div><ul><li>全局状态管理</li><li>筛选 / 排序 / 分页</li><li>导入导出服务</li><li>操作日志</li></ul></div>
+        <div class="layer"><div class="t">④ 展示层</div><ul><li>策略子页签</li><li>数据表格</li><li>溯源抽屉</li><li>参数面板</li></ul></div>
+      </div>
+      <div class="note">关键设计：<b>评分与三线计算全部是纯函数</b>（原始记录 + 参数 → 评分与价格线），任何结果都能用「原始数据 + 参数 + 规则版本」重放，这是数据可追溯的技术基础。</div>
+    </div>
+  </div>
+  <div class="card">
+    <div class="ch">框架选型对比 <span class="badge">供你决策</span></div>
+    <div class="cb">
+      <table>
+        <thead><tr><th>方案</th><th>上手成本</th><th>表格/图表生态</th><th>多策略扩展</th><th>部署</th><th>适合场景</th></tr></thead>
+        <tbody>
+          <tr><td><b>原生单文件 HTML/JS</b><br><span class="hint">本原型</span></td><td>最低，无需构建</td><td>需手写，复杂交互吃力</td><td>靠约定组织，规模大了易乱</td><td>双击打开 / 静态托管</td><td>验证交互、给需求方看效果</td></tr>
+          <tr><td><b>Vue 3 + Vite</b></td><td>低，中文资料多</td><td>Element Plus 表格成熟</td><td>组件化 + 策略注册清晰</td><td>静态站点，一条命令</td><td><b>个人 / 小团队正式版首选</b></td></tr>
+          <tr><td><b>React + Vite</b></td><td>中等，JSX 门槛</td><td>Ant Design / AG Grid 强</td><td>插件化最灵活</td><td>静态站点，CI 友好</td><td>团队大、后续要接后端</td></tr>
+          <tr><td><b>低代码平台</b></td><td>低</td><td>受平台限制</td><td>规则复杂时难维护</td><td>依赖平台</td><td>纯内部轻量看板</td></tr>
+        </tbody>
+      </table>
+      <div class="rec">建议路径：先用本原型确认交互，确认后按 <b>Vue 3 + Vite + TypeScript</b> 落地，策略以独立模块注册，评分引擎保持纯函数并单独写测试。</div>
+    </div>
+  </div>
+</section>
+</main>
+</div>
+</div>
+
+<div class="modal-mask" id="modalMask" data-action="close-modal"></div>
+<div class="modal" id="modal">
+  <div class="mh"><span id="modalTitle"></span><button class="close" data-action="close-modal">×</button></div>
+  <div class="mb" id="modalBody"></div>
+  <div class="mf">
+    <button class="btn" data-action="close-modal">取消</button>
+    <button class="btn primary" data-action="submit-modal">确认</button>
+  </div>
+</div>
+
+<div class="drawer-mask" id="mask" data-action="close-drawer"></div>
+<div class="drawer" id="drawer">
+  <div class="dh"><b>数据溯源</b><span class="hint" id="traceTitle"></span><button class="close" data-action="close-drawer">×</button></div>
+  <div class="dc" id="traceBody"></div>
+</div>
+
+<script id="dataset" type="application/json">{
+ "meta": {
+  "datasetName": "可转债策略演示数据集",
+  "capturedAt": "2026-12-11 09:58",
+  "sourceFile": "可转债策略和数据.xlsm（以 .xlsx 上传）",
+  "sources": [
+   {
+    "name": "集思录定制版导出",
+    "covers": "代码/名称/现价/评级/溢价率等基础字段",
+    "sheet": "数据源-jsl"
+   },
+   {
+    "name": "搜狐历史行情 q.stock.sohu.com/hisHq",
+    "covers": "正股近3年日线，用于计算振幅",
+    "sheet": "数据源-jsl!AE列"
+   }
+  ],
+  "formula": "综合分 = 评级分 × 0.7 + 振幅分 × 0.3（原表 AF/AH 列公式）",
+  "note": "演示数据，直接取自用户工作簿导出的原始 CSV，未做人工修改"
+ },
+ "rows": [
+  {
+   "id": 1,
+   "code": "127110",
+   "name": "广核转债",
+   "price": 132.825,
+   "change": 0.0249,
+   "stockCode": "003816",
+   "stockName": "中国广核",
+   "stockPrice": 4.77,
+   "pb": 1.89,
+   "convertPrice": "3.58",
+   "convertValue": 133.24,
+   "premium": -0.0031,
+   "dualLow": 132.52,
+   "rating": "AAA",
+   "cbVol": null,
+   "amplitude": 0.7308970099667775,
+   "ratingScore": 10.0,
+   "volScore": 2.0,
+   "maturity": "1931-07-09 00:00:00",
+   "scale": 29.635,
+   "volume": 0.0312,
+   "turnover": -0.0407
+  },
+  {
+   "id": 2,
+   "code": "113615",
+   "name": "金诚转债",
+   "price": 438.032,
+   "change": -0.0101,
+   "stockCode": "603979",
+   "stockName": "金诚信",
+   "stockPrice": 48.75,
+   "pb": 2.38,
+   "convertPrice": "11.12",
+   "convertValue": 438.4,
+   "premium": -0.0008,
+   "dualLow": 437.95,
+   "rating": "AA",
+   "cbVol": null,
+   "amplitude": 1.62952979934112,
+   "ratingScore": 8.0,
+   "volScore": 4.0,
+   "maturity": "2026-12-23 00:00:00",
+   "scale": 3.159,
+   "volume": 0.0471,
+   "turnover": -12.94
+  },
+  {
+   "id": 3,
+   "code": "113062",
+   "name": "常银转债",
+   "price": 123.503,
+   "change": 0.0045,
+   "stockCode": "601128",
+   "stockName": "常熟银行",
+   "stockPrice": 6.28,
+   "pb": 0.66,
+   "convertPrice": "5.12",
+   "convertValue": 122.66,
+   "premium": 0.0069,
+   "dualLow": 124.19,
+   "rating": "AAA",
+   "cbVol": null,
+   "amplitude": 0.5343642611683848,
+   "ratingScore": 10.0,
+   "volScore": 0.0,
+   "maturity": "2028-09-15 00:00:00",
+   "scale": 57.99,
+   "volume": 0.0033,
+   "turnover": -0.0712
+  },
+  {
+   "id": 4,
+   "code": "113681",
+   "name": "镇洋转债",
+   "price": 134.531,
+   "change": 0.0002,
+   "stockCode": "603213",
+   "stockName": "镇洋发展",
+   "stockPrice": 14.56,
+   "pb": 3.52,
+   "convertPrice": "10.95",
+   "convertValue": 132.97,
+   "premium": 0.0117,
+   "dualLow": 135.7,
+   "rating": "AA-",
+   "cbVol": null,
+   "amplitude": 1.2419354838709675,
+   "ratingScore": 7.0,
+   "volScore": 4.0,
+   "maturity": "2029-12-29 00:00:00",
+   "scale": 5.471,
+   "volume": 0.0837,
+   "turnover": -0.039
+  },
+  {
+   "id": 5,
+   "code": "127061",
+   "name": "美锦转债",
+   "price": 83.719,
+   "change": -0.0127,
+   "stockCode": "000723",
+   "stockName": "美锦能源",
+   "stockPrice": 2.87,
+   "pb": 1.05,
+   "convertPrice": "3.47**",
+   "convertValue": 82.71,
+   "premium": 0.0122,
+   "dualLow": 84.94,
+   "rating": "A",
+   "cbVol": null,
+   "amplitude": 1.7256317689530685,
+   "ratingScore": 4.0,
+   "volScore": 4.0,
+   "maturity": "2028-04-20 00:00:00",
+   "scale": 27.74,
+   "volume": 0.0149,
+   "turnover": 0.3071
+  },
+  {
+   "id": 6,
+   "code": "113056",
+   "name": "重银转债",
+   "price": 119.374,
+   "change": 0.0017,
+   "stockCode": "601963",
+   "stockName": "重庆银行",
+   "stockPrice": 10.78,
+   "pb": 0.56,
+   "convertPrice": "9.22",
+   "convertValue": 116.92,
+   "premium": 0.021,
+   "dualLow": 121.47,
+   "rating": "AAA",
+   "cbVol": null,
+   "amplitude": 0.8474320241691843,
+   "ratingScore": 10.0,
+   "volScore": 2.0,
+   "maturity": "2028-03-23 00:00:00",
+   "scale": 113.321,
+   "volume": 0.0032,
+   "turnover": -0.0451
+  },
+  {
+   "id": 7,
+   "code": "123243",
+   "name": "严牌转债",
+   "price": 206.0,
+   "change": 0.0348,
+   "stockCode": "301081",
+   "stockName": "严牌股份",
+   "stockPrice": 14.51,
+   "pb": 3.02,
+   "convertPrice": "7.22",
+   "convertValue": 200.97,
+   "premium": 0.025,
+   "dualLow": 208.5,
+   "rating": "A+",
+   "cbVol": null,
+   "amplitude": 2.7968476357267953,
+   "ratingScore": 6.0,
+   "volScore": 6.0,
+   "maturity": "1930-07-10 00:00:00",
+   "scale": 2.558,
+   "volume": 0.5573,
+   "turnover": -0.1446
+  },
+  {
+   "id": 8,
+   "code": "113631",
+   "name": "皖天转债",
+   "price": 122.6,
+   "change": 0.0014,
+   "stockCode": "603689",
+   "stockName": "皖天然气",
+   "stockPrice": 7.45,
+   "pb": 1.01,
+   "convertPrice": "6.46",
+   "convertValue": 115.33,
+   "premium": 0.063,
+   "dualLow": 128.9,
+   "rating": "AA+",
+   "cbVol": null,
+   "amplitude": 0.4512743628185907,
+   "ratingScore": 9.0,
+   "volScore": 0.0,
+   "maturity": "2027-11-08 00:00:00",
+   "scale": 5.958,
+   "volume": 0.012,
+   "turnover": -0.1097
+  },
+  {
+   "id": 9,
+   "code": "123107",
+   "name": "温氏转债",
+   "price": 109.635,
+   "change": 0.0049,
+   "stockCode": "300498",
+   "stockName": "温氏股份",
+   "stockPrice": 16.59,
+   "pb": 3.12,
+   "convertPrice": "16.09",
+   "convertValue": 103.11,
+   "premium": 0.0633,
+   "dualLow": 115.97,
+   "rating": "AAA",
+   "cbVol": null,
+   "amplitude": 0.9061433447098975,
+   "ratingScore": 10.0,
+   "volScore": 2.0,
+   "maturity": "2027-03-29 00:00:00",
+   "scale": 77.058,
+   "volume": 0.0044,
+   "turnover": -0.0461
+  },
+  {
+   "id": 10,
+   "code": "111000",
+   "name": "起帆转债",
+   "price": 125.611,
+   "change": -0.0013,
+   "stockCode": "605222",
+   "stockName": "起帆电缆",
+   "stockPrice": 20.02,
+   "pb": 1.67,
+   "convertPrice": "17.29*",
+   "convertValue": 115.79,
+   "premium": 0.0848,
+   "dualLow": 134.09,
+   "rating": "AA-",
+   "cbVol": null,
+   "amplitude": 2.0007173601147774,
+   "ratingScore": 7.0,
+   "volScore": 6.0,
+   "maturity": "2027-05-24 00:00:00",
+   "scale": 9.991,
+   "volume": 0.0235,
+   "turnover": -0.1772
+  },
+  {
+   "id": 11,
+   "code": "113042",
+   "name": "上银转债",
+   "price": 112.599,
+   "change": 0.0,
+   "stockCode": "601229",
+   "stockName": "上海银行",
+   "stockPrice": 8.35,
+   "pb": 0.45,
+   "convertPrice": "8.05",
+   "convertValue": 103.73,
+   "premium": 0.0855,
+   "dualLow": 121.15,
+   "rating": "AAA",
+   "cbVol": null,
+   "amplitude": 0.9605488850771869,
+   "ratingScore": 10.0,
+   "volScore": 2.0,
+   "maturity": "2027-01-25 00:00:00",
+   "scale": 107.251,
+   "volume": 0.0045,
+   "turnover": -0.0353
+  },
+  {
+   "id": 12,
+   "code": "128142",
+   "name": "新乳转债",
+   "price": 109.86,
+   "change": 0.0,
+   "stockCode": "002946",
+   "stockName": "新乳业",
+   "stockPrice": 17.71,
+   "pb": 3.64,
+   "convertPrice": "17.5",
+   "convertValue": 101.2,
+   "premium": 0.0856,
+   "dualLow": 118.42,
+   "rating": "AA",
+   "cbVol": null,
+   "amplitude": 1.6754385964912282,
+   "ratingScore": 8.0,
+   "volScore": 4.0,
+   "maturity": "2026-12-18 00:00:00",
+   "scale": 7.176,
+   "volume": 0.0292,
+   "turnover": 0.0291
+  },
+  {
+   "id": 13,
+   "code": "113643",
+   "name": "风语转债",
+   "price": 152.09,
+   "change": -0.0369,
+   "stockCode": "603466",
+   "stockName": "风语筑",
+   "stockPrice": 16.52,
+   "pb": 4.6,
+   "convertPrice": "11.80*",
+   "convertValue": 140.0,
+   "premium": 0.0864,
+   "dualLow": 160.73,
+   "rating": "AA-",
+   "cbVol": null,
+   "amplitude": 1.5623100303951367,
+   "ratingScore": 7.0,
+   "volScore": 4.0,
+   "maturity": "2028-03-25 00:00:00",
+   "scale": 4.991,
+   "volume": 0.2957,
+   "turnover": -0.1831
+  },
+  {
+   "id": 14,
+   "code": "127040",
+   "name": "国泰转债",
+   "price": 113.24,
+   "change": -0.0043,
+   "stockCode": "002091",
+   "stockName": "江苏国泰",
+   "stockPrice": 7.4,
+   "pb": 0.73,
+   "convertPrice": "7.15",
+   "convertValue": 103.5,
+   "premium": 0.0941,
+   "dualLow": 122.65,
+   "rating": "AA+",
+   "cbVol": null,
+   "amplitude": 0.8174061433447098,
+   "ratingScore": 9.0,
+   "volScore": 2.0,
+   "maturity": "2027-07-07 00:00:00",
+   "scale": 39.862,
+   "volume": 0.0029,
+   "turnover": -0.0778
+  },
+  {
+   "id": 15,
+   "code": "110099",
+   "name": "福能转债",
+   "price": 143.533,
+   "change": 0.0037,
+   "stockCode": "600483",
+   "stockName": "福能股份",
+   "stockPrice": 12.36,
+   "pb": 1.21,
+   "convertPrice": "9.49",
+   "convertValue": 130.24,
+   "premium": 0.1021,
+   "dualLow": 153.74,
+   "rating": "AA+",
+   "cbVol": null,
+   "amplitude": 0.5443037974683542,
+   "ratingScore": 9.0,
+   "volScore": 0.0,
+   "maturity": "1931-10-13 00:00:00",
+   "scale": 38.019,
+   "volume": 0.0046,
+   "turnover": -0.0536
+  },
+  {
+   "id": 16,
+   "code": "127045",
+   "name": "牧原转债",
+   "price": 111.606,
+   "change": 0.0062,
+   "stockCode": "002714",
+   "stockName": "牧原股份",
+   "stockPrice": 42.89,
+   "pb": 3.17,
+   "convertPrice": "43.32",
+   "convertValue": 99.01,
+   "premium": 0.1272,
+   "dualLow": 124.33,
+   "rating": "AAA",
+   "cbVol": null,
+   "amplitude": 0.8161310259579729,
+   "ratingScore": 10.0,
+   "volScore": 2.0,
+   "maturity": "2027-08-16 00:00:00",
+   "scale": 95.429,
+   "volume": 0.0033,
+   "turnover": -0.0584
+  },
+  {
+   "id": 17,
+   "code": "113695",
+   "name": "华辰转债",
+   "price": 142.154,
+   "change": -0.0029,
+   "stockCode": "603097",
+   "stockName": "江苏华辰",
+   "stockPrice": 21.03,
+   "pb": 4.26,
+   "convertPrice": "16.69",
+   "convertValue": 126.0,
+   "premium": 0.1282,
+   "dualLow": 154.97,
+   "rating": "A+",
+   "cbVol": null,
+   "amplitude": 1.8419972640218878,
+   "ratingScore": 6.0,
+   "volScore": 4.0,
+   "maturity": "1931-06-20 00:00:00",
+   "scale": 4.597,
+   "volume": 0.05,
+   "turnover": -0.0395
+  },
+  {
+   "id": 18,
+   "code": "113052",
+   "name": "兴业转债",
+   "price": 111.303,
+   "change": 0.0003,
+   "stockCode": "601166",
+   "stockName": "兴业银行",
+   "stockPrice": 19.67,
+   "pb": 0.43,
+   "convertPrice": "20.13",
+   "convertValue": 97.71,
+   "premium": 0.1391,
+   "dualLow": 125.21,
+   "rating": "AAA",
+   "cbVol": null,
+   "amplitude": 0.7817150956768251,
+   "ratingScore": 10.0,
+   "volScore": 2.0,
+   "maturity": "2027-12-27 00:00:00",
+   "scale": 413.5,
+   "volume": 0.0018,
+   "turnover": 0.0
+  },
+  {
+   "id": 19,
+   "code": "123091",
+   "name": "长海转债",
+   "price": 111.03,
+   "change": -0.0009,
+   "stockCode": "300196",
+   "stockName": "长海股份",
+   "stockPrice": 14.31,
+   "pb": 1.2,
+   "convertPrice": "14.79",
+   "convertValue": 96.75,
+   "premium": 0.1476,
+   "dualLow": 125.79,
+   "rating": "AA",
+   "cbVol": null,
+   "amplitude": 3.1918678526048287,
+   "ratingScore": 8.0,
+   "volScore": 8.0,
+   "maturity": "2026-12-23 00:00:00",
+   "scale": 5.446,
+   "volume": 0.022,
+   "turnover": -0.0047
+  },
+  {
+   "id": 20,
+   "code": "127070",
+   "name": "大中转债",
+   "price": 172.688,
+   "change": 0.0158,
+   "stockCode": "001203",
+   "stockName": "大中矿业",
+   "stockPrice": 15.86,
+   "pb": 3.37,
+   "convertPrice": "10.56",
+   "convertValue": 150.19,
+   "premium": 0.1498,
+   "dualLow": 187.67,
+   "rating": "AA",
+   "cbVol": null,
+   "amplitude": 6.361878453038673,
+   "ratingScore": 8.0,
+   "volScore": 10.0,
+   "maturity": "2028-08-17 00:00:00",
+   "scale": 9.341,
+   "volume": 0.0696,
+   "turnover": -0.2181
+  },
+  {
+   "id": 21,
+   "code": "127037",
+   "name": "银轮转债",
+   "price": 302.701,
+   "change": -0.0204,
+   "stockCode": "002126",
+   "stockName": "银轮股份",
+   "stockPrice": 26.74,
+   "pb": 2.94,
+   "convertPrice": "10.27",
+   "convertValue": 260.37,
+   "premium": 0.1626,
+   "dualLow": 318.96,
+   "rating": "AA",
+   "cbVol": null,
+   "amplitude": 3.091906721536351,
+   "ratingScore": 8.0,
+   "volScore": 8.0,
+   "maturity": "2027-06-07 00:00:00",
+   "scale": 5.055,
+   "volume": 0.0666,
+   "turnover": -1.236
+  },
+  {
+   "id": 22,
+   "code": "123131",
+   "name": "奥飞转债",
+   "price": 179.866,
+   "change": -0.0144,
+   "stockCode": "300738",
+   "stockName": "奥飞数据",
+   "stockPrice": 15.5,
+   "pb": 3.54,
+   "convertPrice": "10.05",
+   "convertValue": 154.23,
+   "premium": 0.1662,
+   "dualLow": 196.49,
+   "rating": "A+",
+   "cbVol": null,
+   "amplitude": 3.06231884057971,
+   "ratingScore": 6.0,
+   "volScore": 8.0,
+   "maturity": "2027-12-03 00:00:00",
+   "scale": 3.159,
+   "volume": 0.1797,
+   "turnover": -0.3508
+  },
+  {
+   "id": 23,
+   "code": "118027",
+   "name": "宏图转债",
+   "price": 74.313,
+   "change": 0.0789,
+   "stockCode": "688066",
+   "stockName": "*ST航图",
+   "stockPrice": 3.35,
+   "pb": -0.95,
+   "convertPrice": "5.26*****",
+   "convertValue": 63.69,
+   "premium": 0.1668,
+   "dualLow": 90.99,
+   "rating": "CC",
+   "cbVol": null,
+   "amplitude": 14.904907975460125,
+   "ratingScore": 0.0,
+   "volScore": 10.0,
+   "maturity": "2028-11-28 00:00:00",
+   "scale": 5.52,
+   "volume": 1.6892,
+   "turnover": 0.2621
+  },
+  {
+   "id": 24,
+   "code": "127047",
+   "name": "帝欧转债",
+   "price": 121.987,
+   "change": -0.0028,
+   "stockCode": "002798",
+   "stockName": "帝欧水华",
+   "stockPrice": 5.33,
+   "pb": 1.61,
+   "convertPrice": "5.10*",
+   "convertValue": 104.51,
+   "premium": 0.1672,
+   "dualLow": 138.71,
+   "rating": "BBB+",
+   "cbVol": null,
+   "amplitude": 1.8456375838926176,
+   "ratingScore": 0.0,
+   "volScore": 4.0,
+   "maturity": "2027-10-25 00:00:00",
+   "scale": 4.643,
+   "volume": 0.01,
+   "turnover": -0.0637
+  },
+  {
+   "id": 25,
+   "code": "127092",
+   "name": "运机转债",
+   "price": 238.242,
+   "change": -0.0117,
+   "stockCode": "001288",
+   "stockName": "运机集团",
+   "stockPrice": 24.28,
+   "pb": 2.37,
+   "convertPrice": "11.91",
+   "convertValue": 203.86,
+   "premium": 0.1687,
+   "dualLow": 255.11,
+   "rating": "AA-",
+   "cbVol": null,
+   "amplitude": 2.3549712407559573,
+   "ratingScore": 7.0,
+   "volScore": 6.0,
+   "maturity": "2029-09-21 00:00:00",
+   "scale": 5.249,
+   "volume": 0.0422,
+   "turnover": -0.2204
+  },
+  {
+   "id": 26,
+   "code": "127084",
+   "name": "柳工转2",
+   "price": 132.026,
+   "change": 0.0002,
+   "stockCode": "000528",
+   "stockName": "柳工",
+   "stockPrice": 7.81,
+   "pb": 0.82,
+   "convertPrice": "6.93",
+   "convertValue": 112.7,
+   "premium": 0.1715,
+   "dualLow": 149.18,
+   "rating": "AAA",
+   "cbVol": null,
+   "amplitude": 1.1580645161290324,
+   "ratingScore": 10.0,
+   "volScore": 4.0,
+   "maturity": "2029-03-27 00:00:00",
+   "scale": 24.809,
+   "volume": 0.0038,
+   "turnover": -0.056
+  },
+  {
+   "id": 27,
+   "code": "113058",
+   "name": "友发转债",
+   "price": 115.742,
+   "change": -0.0048,
+   "stockCode": "601686",
+   "stockName": "友发集团",
+   "stockPrice": 4.4,
+   "pb": 0.91,
+   "convertPrice": "4.48**",
+   "convertValue": 98.21,
+   "premium": 0.1785,
+   "dualLow": 133.59,
+   "rating": "AA",
+   "cbVol": null,
+   "amplitude": 0.6619718309859156,
+   "ratingScore": 8.0,
+   "volScore": 2.0,
+   "maturity": "2028-03-30 00:00:00",
+   "scale": 18.638,
+   "volume": 0.0059,
+   "turnover": -0.0128
+  },
+  {
+   "id": 28,
+   "code": "123213",
+   "name": "天源转债",
+   "price": 191.41,
+   "change": -0.0015,
+   "stockCode": "301127",
+   "stockName": "武汉天源",
+   "stockPrice": 11.5,
+   "pb": 2.17,
+   "convertPrice": "7.1",
+   "convertValue": 161.97,
+   "premium": 0.1818,
+   "dualLow": 209.59,
+   "rating": "AA-",
+   "cbVol": null,
+   "amplitude": 1.9415855354659246,
+   "ratingScore": 7.0,
+   "volScore": 4.0,
+   "maturity": "2029-07-28 00:00:00",
+   "scale": 3.259,
+   "volume": 0.1294,
+   "turnover": -0.1755
+  },
+  {
+   "id": 29,
+   "code": "123247",
+   "name": "万凯转债",
+   "price": 148.649,
+   "change": -0.0284,
+   "stockCode": "301216",
+   "stockName": "万凯新材",
+   "stockPrice": 13.97,
+   "pb": 1.18,
+   "convertPrice": "11.15",
+   "convertValue": 125.29,
+   "premium": 0.1864,
+   "dualLow": 167.29,
+   "rating": "AA",
+   "cbVol": null,
+   "amplitude": 2.4043956043956047,
+   "ratingScore": 8.0,
+   "volScore": 6.0,
+   "maturity": "1930-08-16 00:00:00",
+   "scale": 19.641,
+   "volume": 0.0235,
+   "turnover": -0.0696
+  },
+  {
+   "id": 30,
+   "code": "118030",
+   "name": "睿创转债",
+   "price": 399.184,
+   "change": -0.0341,
+   "stockCode": "688002",
+   "stockName": "睿创微纳",
+   "stockPrice": 127.43,
+   "pb": 6.78,
+   "convertPrice": "38.16",
+   "convertValue": 333.94,
+   "premium": 0.1954,
+   "dualLow": 418.72,
+   "rating": "AA",
+   "cbVol": null,
+   "amplitude": 6.858645351283131,
+   "ratingScore": 8.0,
+   "volScore": 10.0,
+   "maturity": "2028-12-30 00:00:00",
+   "scale": 12.622,
+   "volume": 0.0304,
+   "turnover": -0.4587
+  },
+  {
+   "id": 31,
+   "code": "123150",
+   "name": "九强转债",
+   "price": 128.017,
+   "change": -0.0014,
+   "stockCode": "300406",
+   "stockName": "九强生物",
+   "stockPrice": 12.25,
+   "pb": 2.0,
+   "convertPrice": "11.45*",
+   "convertValue": 106.99,
+   "premium": 0.1965,
+   "dualLow": 147.67,
+   "rating": "AA-",
+   "cbVol": null,
+   "amplitude": 0.9907578558225507,
+   "ratingScore": 7.0,
+   "volScore": 2.0,
+   "maturity": "2028-06-30 00:00:00",
+   "scale": 11.21,
+   "volume": 0.016,
+   "turnover": -0.0806
+  },
+  {
+   "id": 32,
+   "code": "110097",
+   "name": "天润转债",
+   "price": 136.789,
+   "change": -0.0054,
+   "stockCode": "600419",
+   "stockName": "天润乳业",
+   "stockPrice": 9.34,
+   "pb": 1.17,
+   "convertPrice": "8.19",
+   "convertValue": 114.04,
+   "premium": 0.1995,
+   "dualLow": 156.74,
+   "rating": "AA",
+   "cbVol": null,
+   "amplitude": 0.9204712812960234,
+   "ratingScore": 8.0,
+   "volScore": 2.0,
+   "maturity": "1930-10-24 00:00:00",
+   "scale": 9.889,
+   "volume": 0.0105,
+   "turnover": -0.0458
+  },
+  {
+   "id": 33,
+   "code": "123109",
+   "name": "昌红转债",
+   "price": 125.443,
+   "change": -0.0028,
+   "stockCode": "300151",
+   "stockName": "昌红科技",
+   "stockPrice": 15.95,
+   "pb": 5.16,
+   "convertPrice": "15.35**",
+   "convertValue": 103.91,
+   "premium": 0.2072,
+   "dualLow": 146.16,
+   "rating": "AA-",
+   "cbVol": null,
+   "amplitude": 1.375111111111111,
+   "ratingScore": 7.0,
+   "volScore": 4.0,
+   "maturity": "2027-04-01 00:00:00",
+   "scale": 4.595,
+   "volume": 0.0381,
+   "turnover": -0.2532
+  },
+  {
+   "id": 34,
+   "code": "127096",
+   "name": "泰坦转债",
+   "price": 269.67,
+   "change": -0.0168,
+   "stockCode": "003036",
+   "stockName": "泰坦股份",
+   "stockPrice": 29.33,
+   "pb": 4.24,
+   "convertPrice": "13.17",
+   "convertValue": 222.7,
+   "premium": 0.2109,
+   "dualLow": 290.76,
+   "rating": "A",
+   "cbVol": null,
+   "amplitude": 15.196290571870172,
+   "ratingScore": 4.0,
+   "volScore": 10.0,
+   "maturity": "2029-10-25 00:00:00",
+   "scale": 2.874,
+   "volume": 0.2223,
+   "turnover": -0.2484
+  },
+  {
+   "id": 35,
+   "code": "123176",
+   "name": "精测转2",
+   "price": 229.373,
+   "change": -0.0139,
+   "stockCode": "300567",
+   "stockName": "精测电子",
+   "stockPrice": 122.08,
+   "pb": 6.27,
+   "convertPrice": "64.51",
+   "convertValue": 189.24,
+   "premium": 0.2121,
+   "dualLow": 250.58,
+   "rating": "AA-",
+   "cbVol": null,
+   "amplitude": 6.140287769784174,
+   "ratingScore": 7.0,
+   "volScore": 10.0,
+   "maturity": "2029-03-02 00:00:00",
+   "scale": 12.753,
+   "volume": 0.2206,
+   "turnover": -0.2668
+  },
+  {
+   "id": 36,
+   "code": "113043",
+   "name": "财通转债",
+   "price": 105.889,
+   "change": -0.0001,
+   "stockCode": "601108",
+   "stockName": "财通证券",
+   "stockPrice": 6.97,
+   "pb": 0.81,
+   "convertPrice": "7.98*",
+   "convertValue": 87.34,
+   "premium": 0.2124,
+   "dualLow": 127.13,
+   "rating": "AAA",
+   "cbVol": null,
+   "amplitude": 0.5319488817891375,
+   "ratingScore": 10.0,
+   "volScore": 0.0,
+   "maturity": "2026-12-10 00:00:00",
+   "scale": 37.983,
+   "volume": 0.0114,
+   "turnover": 0.0479
+  },
+  {
+   "id": 37,
+   "code": "123241",
+   "name": "欧通转债",
+   "price": 393.235,
+   "change": 0.0078,
+   "stockCode": "300870",
+   "stockName": "欧陆通",
+   "stockPrice": 99.57,
+   "pb": 5.78,
+   "convertPrice": "30.8",
+   "convertValue": 323.28,
+   "premium": 0.2164,
+   "dualLow": 414.88,
+   "rating": "AA-",
+   "cbVol": null,
+   "amplitude": 15.011644832605532,
+   "ratingScore": 7.0,
+   "volScore": 10.0,
+   "maturity": "1930-07-05 00:00:00",
+   "scale": 2.603,
+   "volume": 0.4475,
+   "turnover": -0.292
+  },
+  {
+   "id": 38,
+   "code": "127056",
+   "name": "中特转债",
+   "price": 112.697,
+   "change": -0.0021,
+   "stockCode": "000708",
+   "stockName": "中信特钢",
+   "stockPrice": 12.68,
+   "pb": 1.42,
+   "convertPrice": "13.69*",
+   "convertValue": 92.62,
+   "premium": 0.2168,
+   "dualLow": 134.38,
+   "rating": "AAA",
+   "cbVol": null,
+   "amplitude": 0.7437137330754353,
+   "ratingScore": 10.0,
+   "volScore": 2.0,
+   "maturity": "2028-02-25 00:00:00",
+   "scale": 49.996,
+   "volume": 0.0029,
+   "turnover": -0.0373
+  },
+  {
+   "id": 39,
+   "code": "127053",
+   "name": "豪美转债",
+   "price": 208.743,
+   "change": 0.0188,
+   "stockCode": "002988",
+   "stockName": "豪美新材",
+   "stockPrice": 29.51,
+   "pb": 2.72,
+   "convertPrice": "17.23*",
+   "convertValue": 171.27,
+   "premium": 0.2188,
+   "dualLow": 230.62,
+   "rating": "AA-",
+   "cbVol": null,
+   "amplitude": 2.846508058326938,
+   "ratingScore": 7.0,
+   "volScore": 6.0,
+   "maturity": "2028-01-24 00:00:00",
+   "scale": 2.575,
+   "volume": 0.3843,
+   "turnover": -0.3847
+  },
+  {
+   "id": 40,
+   "code": "118051",
+   "name": "皓元转债",
+   "price": 283.9,
+   "change": 0.0055,
+   "stockCode": "688131",
+   "stockName": "皓元医药",
+   "stockPrice": 93.0,
+   "pb": 5.8,
+   "convertPrice": "40.13",
+   "convertValue": 231.75,
+   "premium": 0.225,
+   "dualLow": 306.4,
+   "rating": "AA-",
+   "cbVol": null,
+   "amplitude": 5.124861265260821,
+   "ratingScore": 7.0,
+   "volScore": 10.0,
+   "maturity": "1930-11-28 00:00:00",
+   "scale": 8.218,
+   "volume": 0.0794,
+   "turnover": -0.2018
+  },
+  {
+   "id": 41,
+   "code": "113704",
+   "name": "春风转债",
+   "price": 166.676,
+   "change": -0.022,
+   "stockCode": "603129",
+   "stockName": "春风动力",
+   "stockPrice": 326.55,
+   "pb": 5.59,
+   "convertPrice": "241.4",
+   "convertValue": 135.27,
+   "premium": 0.2322,
+   "dualLow": 189.9,
+   "rating": "AA+",
+   "cbVol": null,
+   "amplitude": 2.990875462392109,
+   "ratingScore": 9.0,
+   "volScore": 6.0,
+   "maturity": "1932-06-10 00:00:00",
+   "scale": 21.79,
+   "volume": 0.0174,
+   "turnover": -0.0698
+  },
+  {
+   "id": 42,
+   "code": "113659",
+   "name": "莱克转债",
+   "price": 130.948,
+   "change": -0.0112,
+   "stockCode": "603355",
+   "stockName": "莱克电气",
+   "stockPrice": 33.63,
+   "pb": 3.12,
+   "convertPrice": "31.72",
+   "convertValue": 106.02,
+   "premium": 0.2351,
+   "dualLow": 154.46,
+   "rating": "AA",
+   "cbVol": null,
+   "amplitude": 1.2390914524805738,
+   "ratingScore": 8.0,
+   "volScore": 4.0,
+   "maturity": "2028-10-14 00:00:00",
+   "scale": 11.998,
+   "volume": 0.0102,
+   "turnover": -0.0818
+  },
+  {
+   "id": 43,
+   "code": "123194",
+   "name": "百洋转债",
+   "price": 135.066,
+   "change": -0.0134,
+   "stockCode": "301015",
+   "stockName": "百洋制药",
+   "stockPrice": 27.1,
+   "pb": 5.96,
+   "convertPrice": "24.79",
+   "convertValue": 109.32,
+   "premium": 0.2355,
+   "dualLow": 158.62,
+   "rating": "AA-",
+   "cbVol": null,
+   "amplitude": 1.2052601486563752,
+   "ratingScore": 7.0,
+   "volScore": 4.0,
+   "maturity": "2029-04-14 00:00:00",
+   "scale": 8.459,
+   "volume": 0.0257,
+   "turnover": -0.0616
+  },
+  {
+   "id": 44,
+   "code": "118034",
+   "name": "晶能转债",
+   "price": 107.989,
+   "change": -0.0088,
+   "stockCode": "688223",
+   "stockName": "晶科能源",
+   "stockPrice": 3.77,
+   "pb": 1.62,
+   "convertPrice": "4.34**",
+   "convertValue": 86.87,
+   "premium": 0.2431,
+   "dualLow": 132.3,
+   "rating": "AA+",
+   "cbVol": null,
+   "amplitude": 1.9116022099447512,
+   "ratingScore": 9.0,
+   "volScore": 4.0,
+   "maturity": "2029-04-20 00:00:00",
+   "scale": 83.216,
+   "volume": 0.0028,
+   "turnover": 0.013
+  },
+  {
+   "id": 45,
+   "code": "113054",
+   "name": "绿动转债",
+   "price": 117.904,
+   "change": -0.0018,
+   "stockCode": "601330",
+   "stockName": "绿色动力",
+   "stockPrice": 8.21,
+   "pb": 1.33,
+   "convertPrice": "8.67",
+   "convertValue": 94.69,
+   "premium": 0.2452,
+   "dualLow": 142.42,
+   "rating": "AA+",
+   "cbVol": null,
+   "amplitude": 1.097560975609756,
+   "ratingScore": 9.0,
+   "volScore": 4.0,
+   "maturity": "2028-02-25 00:00:00",
+   "scale": 23.598,
+   "volume": 0.0071,
+   "turnover": -0.0498
+  },
+  {
+   "id": 46,
+   "code": "127050",
+   "name": "麒麟转债",
+   "price": 120.866,
+   "change": -0.0027,
+   "stockCode": "002984",
+   "stockName": "森麒麟",
+   "stockPrice": 12.89,
+   "pb": 0.96,
+   "convertPrice": "13.32***",
+   "convertValue": 96.77,
+   "premium": 0.249,
+   "dualLow": 145.77,
+   "rating": "AA",
+   "cbVol": null,
+   "amplitude": 1.926808510638298,
+   "ratingScore": 8.0,
+   "volScore": 4.0,
+   "maturity": "2027-11-11 00:00:00",
+   "scale": 20.86,
+   "volume": 0.0036,
+   "turnover": -0.0954
+  },
+  {
+   "id": 47,
+   "code": "123187",
+   "name": "超达转债",
+   "price": 150.7,
+   "change": -0.0064,
+   "stockCode": "301186",
+   "stockName": "超达装备",
+   "stockPrice": 26.15,
+   "pb": 1.9,
+   "convertPrice": "21.73",
+   "convertValue": 120.34,
+   "premium": 0.2523,
+   "dualLow": 175.93,
+   "rating": "A",
+   "cbVol": null,
+   "amplitude": 2.3168864313058273,
+   "ratingScore": 4.0,
+   "volScore": 6.0,
+   "maturity": "2029-04-04 00:00:00",
+   "scale": 2.242,
+   "volume": 0.0613,
+   "turnover": -0.0977
+  },
+  {
+   "id": 48,
+   "code": "113691",
+   "name": "和邦转债",
+   "price": 118.352,
+   "change": -0.0082,
+   "stockCode": "603077",
+   "stockName": "和邦生物",
+   "stockPrice": 1.89,
+   "pb": 0.85,
+   "convertPrice": "2",
+   "convertValue": 94.5,
+   "premium": 0.2524,
+   "dualLow": 143.59,
+   "rating": "AA",
+   "cbVol": null,
+   "amplitude": 1.0429447852760738,
+   "ratingScore": 8.0,
+   "volScore": 4.0,
+   "maturity": "1930-10-28 00:00:00",
+   "scale": 45.99,
+   "volume": 0.0046,
+   "turnover": -0.009
+  },
+  {
+   "id": 49,
+   "code": "110098",
+   "name": "南药转债",
+   "price": 128.038,
+   "change": -0.0039,
+   "stockCode": "600713",
+   "stockName": "南京医药",
+   "stockPrice": 4.94,
+   "pb": 0.89,
+   "convertPrice": "4.86",
+   "convertValue": 101.65,
+   "premium": 0.2596,
+   "dualLow": 154.0,
+   "rating": "AA+",
+   "cbVol": null,
+   "amplitude": 0.628498727735369,
+   "ratingScore": 9.0,
+   "volScore": 2.0,
+   "maturity": "1930-12-25 00:00:00",
+   "scale": 10.814,
+   "volume": 0.0064,
+   "turnover": -0.0323
+  },
+  {
+   "id": 50,
+   "code": "110095",
+   "name": "双良转债",
+   "price": 102.576,
+   "change": -0.013,
+   "stockCode": "600481",
+   "stockName": "双良节能",
+   "stockPrice": 3.27,
+   "pb": 1.87,
+   "convertPrice": "4.02***",
+   "convertValue": 81.34,
+   "premium": 0.2611,
+   "dualLow": 128.69,
+   "rating": "AA-",
+   "cbVol": null,
+   "amplitude": 2.6963696369636962,
+   "ratingScore": 7.0,
+   "volScore": 6.0,
+   "maturity": "2029-08-08 00:00:00",
+   "scale": 14.004,
+   "volume": 0.0222,
+   "turnover": 0.0384
+  },
+  {
+   "id": 51,
+   "code": "127034",
+   "name": "绿茵转债",
+   "price": 113.958,
+   "change": -0.0065,
+   "stockCode": "002887",
+   "stockName": "绿茵生态",
+   "stockPrice": 7.19,
+   "pb": 0.92,
+   "convertPrice": "8.00**",
+   "convertValue": 89.88,
+   "premium": 0.2679,
+   "dualLow": 140.75,
+   "rating": "AA-",
+   "cbVol": null,
+   "amplitude": 1.8814814814814813,
+   "ratingScore": 7.0,
+   "volScore": 4.0,
+   "maturity": "2027-04-30 00:00:00",
+   "scale": 4.279,
+   "volume": 0.0136,
+   "turnover": -0.0206
+  },
+  {
+   "id": 52,
+   "code": "113051",
+   "name": "节能转债",
+   "price": 110.614,
+   "change": -0.0023,
+   "stockCode": "601016",
+   "stockName": "节能风电",
+   "stockPrice": 2.89,
+   "pb": 1.04,
+   "convertPrice": "3.32",
+   "convertValue": 87.05,
+   "premium": 0.2707,
+   "dualLow": 137.68,
+   "rating": "AAA",
+   "cbVol": null,
+   "amplitude": 1.148854961832061,
+   "ratingScore": 10.0,
+   "volScore": 4.0,
+   "maturity": "2027-06-21 00:00:00",
+   "scale": 26.519,
+   "volume": 0.008,
+   "turnover": -0.01
+  },
+  {
+   "id": 53,
+   "code": "127031",
+   "name": "洋丰转债",
+   "price": 113.049,
+   "change": -0.0023,
+   "stockCode": "000902",
+   "stockName": "新洋丰",
+   "stockPrice": 14.93,
+   "pb": 1.45,
+   "convertPrice": "16.79*",
+   "convertValue": 88.92,
+   "premium": 0.2714,
+   "dualLow": 140.19,
+   "rating": "AA",
+   "cbVol": null,
+   "amplitude": 1.0156903765690375,
+   "ratingScore": 8.0,
+   "volScore": 4.0,
+   "maturity": "2027-03-25 00:00:00",
+   "scale": 9.999,
+   "volume": 0.0066,
+   "turnover": -0.03
+  },
+  {
+   "id": 54,
+   "code": "123207",
+   "name": "冠中转债",
+   "price": 154.9,
+   "change": -0.0149,
+   "stockCode": "300948",
+   "stockName": "冠中生态",
+   "stockPrice": 12.6,
+   "pb": 2.11,
+   "convertPrice": "10.44*",
+   "convertValue": 120.69,
+   "premium": 0.2835,
+   "dualLow": 183.25,
+   "rating": "A-",
+   "cbVol": null,
+   "amplitude": 2.9960937500000004,
+   "ratingScore": 2.0,
+   "volScore": 6.0,
+   "maturity": "2029-07-21 00:00:00",
+   "scale": 1.455,
+   "volume": 0.1241,
+   "turnover": -0.0967
+  },
+  {
+   "id": 55,
+   "code": "110103",
+   "name": "申能转债",
+   "price": 140.191,
+   "change": 0.0004,
+   "stockCode": "600642",
+   "stockName": "申能股份",
+   "stockPrice": 9.54,
+   "pb": 1.1,
+   "convertPrice": "8.74",
+   "convertValue": 109.15,
+   "premium": 0.2844,
+   "dualLow": 168.63,
+   "rating": "AAA",
+   "cbVol": null,
+   "amplitude": 0.8114478114478113,
+   "ratingScore": 10.0,
+   "volScore": 2.0,
+   "maturity": "1932-07-24 00:00:00",
+   "scale": 20.0,
+   "volume": 0.003,
+   "turnover": -0.0423
+  },
+  {
+   "id": 56,
+   "code": "118050",
+   "name": "航宇转债",
+   "price": 199.372,
+   "change": -0.0034,
+   "stockCode": "688239",
+   "stockName": "航宇科技",
+   "stockPrice": 38.48,
+   "pb": 3.32,
+   "convertPrice": "24.81",
+   "convertValue": 155.1,
+   "premium": 0.2854,
+   "dualLow": 227.91,
+   "rating": "AA-",
+   "cbVol": null,
+   "amplitude": 1.9352409638554215,
+   "ratingScore": 7.0,
+   "volScore": 4.0,
+   "maturity": "1930-08-21 00:00:00",
+   "scale": 6.597,
+   "volume": 0.0893,
+   "turnover": -0.1307
+  },
+  {
+   "id": 57,
+   "code": "118020",
+   "name": "芳源转债",
+   "price": 93.152,
+   "change": 0.0007,
+   "stockCode": "688148",
+   "stockName": "芳源股份",
+   "stockPrice": 4.05,
+   "pb": 5.86,
+   "convertPrice": "5.60****",
+   "convertValue": 72.32,
+   "premium": 0.2881,
+   "dualLow": 121.96,
+   "rating": "BBB",
+   "cbVol": null,
+   "amplitude": 2.6885714285714286,
+   "ratingScore": 0.0,
+   "volScore": 6.0,
+   "maturity": "2028-09-23 00:00:00",
+   "scale": 6.417,
+   "volume": 0.0122,
+   "turnover": 0.171
+  },
+  {
+   "id": 58,
+   "code": "113066",
+   "name": "平煤转债",
+   "price": 125.411,
+   "change": -0.0033,
+   "stockCode": "601666",
+   "stockName": "平煤股份",
+   "stockPrice": 7.25,
+   "pb": 0.69,
+   "convertPrice": "7.46*",
+   "convertValue": 97.18,
+   "premium": 0.2905,
+   "dualLow": 154.46,
+   "rating": "AAA",
+   "cbVol": null,
+   "amplitude": 1.0980113636363635,
+   "ratingScore": 10.0,
+   "volScore": 4.0,
+   "maturity": "2029-03-16 00:00:00",
+   "scale": 14.274,
+   "volume": 0.0086,
+   "turnover": -0.0573
+  },
+  {
+   "id": 59,
+   "code": "123255",
+   "name": "鼎龙转债",
+   "price": 297.737,
+   "change": -0.0271,
+   "stockCode": "300054",
+   "stockName": "鼎龙股份",
+   "stockPrice": 65.38,
+   "pb": 10.63,
+   "convertPrice": "28.38",
+   "convertValue": 230.37,
+   "premium": 0.2924,
+   "dualLow": 326.98,
+   "rating": "AA",
+   "cbVol": null,
+   "amplitude": 5.477383863080685,
+   "ratingScore": 8.0,
+   "volScore": 10.0,
+   "maturity": "1931-04-02 00:00:00",
+   "scale": 9.095,
+   "volume": 0.0964,
+   "turnover": -0.2004
+  },
+  {
+   "id": 60,
+   "code": "118058",
+   "name": "微导转债",
+   "price": 232.206,
+   "change": -0.0168,
+   "stockCode": "688147",
+   "stockName": "微导纳米",
+   "stockPrice": 59.61,
+   "pb": 8.81,
+   "convertPrice": "33.29",
+   "convertValue": 179.06,
+   "premium": 0.2968,
+   "dualLow": 261.89,
+   "rating": "AA",
+   "cbVol": null,
+   "amplitude": 7.797826086956523,
+   "ratingScore": 8.0,
+   "volScore": 10.0,
+   "maturity": "1931-08-06 00:00:00",
+   "scale": 11.696,
+   "volume": 0.1231,
+   "turnover": -0.1428
+  }
+ ]
+}</script>
+<script>
+(function(){
+'use strict';
+const DATA=JSON.parse(document.getElementById('dataset').textContent);
+const $=s=>document.querySelector(s);
+const DEFAULT_HIDDEN=['bond_py','stock_py','sw_cd','market_cd','btype','t_flag','owned','hold','noted','qstatus','sqflag','pb_flag','adjusted','blocked'];
+const state={
+  strategy:'three-line',
+  strategies:[
+    {id:'three-line',name:'三线-复式',desc:'评级70% + 振幅30%，三线挂单',enabled:true,ic:'三'},
+    {id:'dual-low',name:'双低轮动',desc:'规则待配置 · 可复制模板',enabled:false,ic:'双'}
+  ],
+  rows:DATA.rows.map(r=>Object.assign({},r)),
+  meta:Object.assign({},DATA.meta),
+  params:{wRating:0.7,wVol:0.3,threshold:7,maxPick:20},
+  view:'overview',collapsed:false,dive:0,
+  search:'',rating:'ALL',scoreFilter:'ALL',sortKey:'score',sortDir:-1,page:1,pageSize:10,
+  hiddenFields:new Set(DEFAULT_HIDDEN),
+  frozenCount:1,
+  selected:null,
+  positions:loadPositions(),modalMode:null,modalTarget:null,
+  logs:[{t:now(),op:'载入演示数据集',count:DATA.rows.length,status:'成功 · 校验通过'}]
+};
+function now(){const d=new Date();return d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate())+' '+p2(d.getHours())+':'+p2(d.getMinutes())+':'+p2(d.getSeconds())}
+function p2(n){return String(n).padStart(2,'0')}
+function fmt(v,d){if(v===null||v===undefined||v==='')return '—';const n=Number(v);return Number.isFinite(n)?n.toFixed(d===undefined?2:d):String(v)}
+function score(r){return Math.round((r.ratingScore*state.params.wRating+r.volScore*state.params.wVol)*100)/100}
+function rules(s){if(s>=8.5)return[1,3,5,'l1','≥8.5'];if(s>=8)return[2,4,6,'l2','≥8'];if(s>=7.5)return[2.5,4.5,6.5,'l3','≥7.5'];return[4,6,8,'lx','≥7']}
+function picked(){return state.rows.filter(r=>score(r)>=state.params.threshold).sort((a,b)=>score(b)-score(a))}
+function log(op,count,status){state.logs.unshift({t:now(),op:op,count:count,status:status});renderLogs()}
+
+function renderStrategies(){
+  $('#strategyList').innerHTML=state.strategies.map(s=>
+    '<div class="strat '+(s.id===state.strategy?'active':'')+'" data-strategy="'+s.id+'" title="'+s.name+'">'+
+    '<div class="ic">'+s.ic+'</div><div class="txt"><div class="nm">'+s.name+'</div><div class="ds">'+s.desc+'</div></div>'+
+    (s.enabled?'<span class="tag on">已接入</span>':'<span class="tag">模板</span>')+'</div>').join('');
+}
+function updateStrategyBar(){
+  const s=state.strategies.find(x=>x.id===state.strategy);
+  $('#sbarIc').textContent=s.ic;$('#sbarTitle').textContent=s.name;$('#sbarDesc').textContent=s.desc;
+}
+function toggleSidebar(){
+  state.collapsed=!state.collapsed;
+  $('#sidebar').classList.toggle('collapsed',state.collapsed);
+  $('#collapseBtn').textContent=state.collapsed?'»':'«';
+  $('#collapseBtn').title=state.collapsed?'展开菜单':'收缩菜单';
+}
+function setView(v){
+  state.view=v;
+  const global=(v==='io'||v==='arch');
+  $('#strategyTabs').style.display=global?'none':'flex';
+  $('#strategyBar').style.display=global?'none':'flex';
+  document.querySelectorAll('#strategyTabs .tab').forEach(t=>t.classList.toggle('active',t.dataset.view===v));
+  document.querySelectorAll('.view').forEach(s=>s.classList.toggle('active',s.id==='view-'+v));
+  document.querySelector('main').scrollTop=0;
+}
+function recompute(){
+  state.rows.forEach(r=>{r._score=score(r);r._rules=rules(r._score)});
+  renderKpis();renderPicks();renderDist();renderScoring();renderLines();renderCompound();renderTable();
+  renderBuyAlerts();renderHoldings();renderCompoundHoldings();
+  $('#wT1').textContent=state.params.wRating.toFixed(2);$('#wT2').textContent=state.params.wVol.toFixed(2);
+  $('#thT').textContent=state.params.threshold;
+}
+function renderKpis(){
+  const ps=picked(),avg=ps.length?ps.reduce((a,r)=>a+score(r),0)/ps.length:0,top=ps.length?ps[0]:null;
+  const k=[['数据总量',state.rows.length,'条 · 采集于 '+state.meta.capturedAt],
+    ['达标标的',ps.length,'条 · 综合分 ≥ '+state.params.threshold],
+    ['平均综合分',fmt(avg,2),'分 · 达标标的均值'],
+    ['最高评分',top?fmt(score(top),2):'—',top?top.name+'（'+top.code+'）':'—'],
+    ['数据源',state.meta.sources.length,'个 · 集思录 + 搜狐行情']];
+  $('#kpis').innerHTML=k.map(x=>'<div class="kpi"><div class="lb">'+x[0]+'</div><div class="v">'+x[1]+'</div><div class="s">'+x[2]+'</div></div>').join('');
+}
+function renderPicks(){
+  const ps=picked().slice(0,state.params.maxPick);
+  $('#pickCount').textContent='共 '+picked().length+' 条达标，展示前 '+ps.length+' 条';
+  let h='<thead><tr><th>代码</th><th>名称</th><th>评级</th><th class="num">现价</th><th class="num">综合分</th><th class="num">建仓线</th><th class="num">加仓线</th><th class="num">三线</th><th></th></tr></thead><tbody>';
+  ps.forEach(r=>{const s=score(r),u=rules(s),pr=v=>fmt(r.price*(1-v/100),3);
+    h+='<tr><td><b>'+r.code+'</b></td><td>'+r.name+'</td><td><span class="rating">'+r.rating+'</span></td>'+
+      '<td class="num">'+fmt(r.price,3)+'</td><td class="num score">'+fmt(s,2)+'</td><td class="num">'+pr(u[0])+'</td>'+
+      '<td class="num">'+pr(u[1])+'</td><td class="num">'+pr(u[2])+'</td>'+
+      '<td><button class="btn sm" data-action="trace" data-id="'+r.id+'">溯源</button></td></tr>'});
+  $('#pickTable').innerHTML=h+'</tbody>';
+}
+function renderDist(){
+  const bands=[[9,'≥9'],[8.5,'8.5–9'],[8,'8–8.5'],[7.5,'7.5–8'],[7,'7–7.5'],[0,'<7']];
+  const arr=bands.map((b,i)=>{const lo=b[0],hi=i===0?Infinity:bands[i-1][0];return[b[1],state.rows.filter(r=>score(r)>=lo&&score(r)<hi).length]});
+  const max=Math.max(1,...arr.map(a=>a[1]));
+  $('#dist').innerHTML=arr.map(a=>'<div class="bar-row"><span class="lbl">'+a[0]+'</span><div class="bar-track"><div class="bar-fill" style="width:'+(a[1]/max*100)+'%"></div></div><span class="cnt">'+a[1]+'</span></div>').join('');
+}
+function renderScoring(){
+  $('#scoreCount').textContent='共 '+state.rows.length+' 条';
+  let h='<thead><tr><th>代码</th><th>名称</th><th>评级</th><th class="num">评级分</th><th class="num">振幅%</th><th class="num">振幅分</th><th>加权过程</th><th class="num">综合分</th><th>状态</th><th></th></tr></thead><tbody>';
+  state.rows.slice().sort((a,b)=>score(b)-score(a)).forEach(r=>{
+    const s=score(r),ok=s>=state.params.threshold;
+    h+='<tr><td><b>'+r.code+'</b></td><td>'+r.name+'</td><td><span class="rating">'+r.rating+'</span></td>'+
+      '<td class="num">'+fmt(r.ratingScore,0)+'</td><td class="num">'+fmt(r.amplitude,2)+'</td><td class="num">'+fmt(r.volScore,0)+'</td>'+
+      '<td class="hint">'+fmt(r.ratingScore,0)+'×'+state.params.wRating.toFixed(2)+' + '+fmt(r.volScore,0)+'×'+state.params.wVol.toFixed(2)+'</td>'+
+      '<td class="num score">'+fmt(s,2)+'</td><td>'+(ok?'<span class="ladder l1">达标</span>':'<span class="ladder lx">未达标</span>')+'</td>'+
+      '<td><button class="btn sm" data-action="trace" data-id="'+r.id+'">过程</button></td></tr>'});
+  $('#scoringTable').innerHTML=h+'</tbody>';
+}
+function renderLines(){
+  const ps=picked().slice(0,state.params.maxPick);
+  $('#lineCount').textContent='共 '+ps.length+' 条候选';
+  let h='<thead><tr><th>代码</th><th>名称</th><th class="num">综合分</th><th>档位</th><th class="num">现价</th><th class="num">建仓线</th><th class="num">加仓线</th><th class="num">观察线</th><th>买点状态</th><th></th></tr></thead><tbody>';
+  ps.forEach(r=>{const s=score(r),u=rules(s),pr=v=>fmt(r.price*(1-v/100),3),hit=hitLine(r);
+    const st=hit?'<span class="ladder '+hit.cls+'">已到'+hit.label+'</span>':'<span class="ladder lx">未到买点</span>';
+    h+='<tr><td><b>'+r.code+'</b></td><td>'+r.name+'</td><td class="num score">'+fmt(s,2)+'</td>'+
+      '<td><span class="ladder '+u[3]+'">'+u[4]+'</span></td><td class="num">'+fmt(effPrice(r),3)+(state.dive>0?'<br><span class="hint">原 '+fmt(r.price,3)+'</span>':'')+'</td>'+
+      '<td class="num">'+pr(u[0])+'</td><td class="num">'+pr(u[1])+'</td><td class="num">'+pr(u[2])+'</td><td>'+st+'</td>'+
+      '<td><button class="btn sm" data-action="buy" data-id="'+r.id+'">标记买入</button> <button class="btn sm" data-action="trace" data-id="'+r.id+'">溯源</button></td></tr>'});
+  $('#linesTable').innerHTML=h+'</tbody>';
+}
+function renderCompound(){
+  const ps=picked().slice(0,state.params.maxPick),n=ps.length;
+  const n1=Math.round(n*0.3),n2=Math.round(n*0.4),n3=n-n1-n2;
+  const groups=[{name:'第一线 · 建仓',pct:'30%',color:'#b91c1c',rows:ps.slice(0,n1),u:0},
+                {name:'第二线 · 加仓',pct:'40%',color:'#c2410c',rows:ps.slice(n1,n1+n2),u:1},
+                {name:'第三线 · 观察',pct:'30%',color:'#0369a1',rows:ps.slice(n1+n2),u:2}];
+  const avg=ps.length?ps.reduce((a,r)=>a+score(r),0)/ps.length:0;
+  $('#compoundSummary').innerHTML='<div class="kpis">'+
+    [['候选标的',n,'只 · 按评分降序'],['平均综合分',fmt(avg,2),'分'],['分组结构',n1+' / '+n2+' / '+n3,'只 · 对应 3 : 4 : 3'],['资金权重','30 / 40 / 30','% · 待你确认口径']]
+    .map(x=>'<div class="kpi"><div class="lb">'+x[0]+'</div><div class="v">'+x[1]+'</div><div class="s">'+x[2]+'</div></div>').join('')+'</div>';
+  const held=i=>state.positions.filter(p=>groupIndex(p.code)===i).reduce((a,p)=>a+Number(p.amount||0),0);
+  $('#compoundGroups').innerHTML=groups.map((g,gi)=>{
+    const li=g.rows.map(r=>{const u=rules(score(r));return '<li><span>'+r.code+' '+r.name+'</span><span>'+fmt(r.price*(1-u[g.u]/100),3)+'</span></li>'}).join('');
+    return '<div class="group-card"><div class="gh" style="background:'+g.color+'"><span>'+g.name+'</span><span>'+g.pct+' · '+g.rows.length+'只</span></div>'+
+      '<div class="gb"><div class="hint" style="margin-bottom:6px">已买入 ¥'+fmt(held(gi),2)+'</div>'+
+      (li||'<div class="hint">无标的</div>')+'</div></div>'}).join('');
+}
+function renderParams(){
+  const p=state.params;
+  $('#params').innerHTML=
+   '<div class="ctrl"><label>评级权重</label><input type="range" id="wRating" min="0" max="1" step="0.05" value="'+p.wRating+'"><span id="wRatingV">'+p.wRating.toFixed(2)+'</span></div>'+
+   '<div class="ctrl"><label>振幅权重</label><input type="range" id="wVol" min="0" max="1" step="0.05" value="'+p.wVol+'"><span id="wVolV">'+p.wVol.toFixed(2)+'</span></div>'+
+   '<div class="ctrl"><label>达标分数线</label><input type="number" id="threshold" min="0" max="10" step="0.1" value="'+p.threshold+'"></div>'+
+   '<div class="ctrl"><label>候选数量上限</label><input type="number" id="maxPick" min="1" max="100" step="1" value="'+p.maxPick+'"></div>'+
+   '<div class="hint" id="paramHint">当前公式：综合分 = 评级分 × '+p.wRating.toFixed(2)+' + 振幅分 × '+p.wVol.toFixed(2)+'</div>';
+  ['wRating','wVol'].forEach(id=>$('#'+id).addEventListener('input',e=>{
+    const v=parseFloat(e.target.value);
+    if(id==='wRating'){p.wRating=v;p.wVol=Math.round((1-v)*100)/100;$('#wVol').value=p.wVol}
+    else{p.wVol=v;p.wRating=Math.round((1-v)*100)/100;$('#wRating').value=p.wRating}
+    $('#wRatingV').textContent=p.wRating.toFixed(2);$('#wVolV').textContent=p.wVol.toFixed(2);
+    $('#paramHint').textContent='当前公式：综合分 = 评级分 × '+p.wRating.toFixed(2)+' + 振幅分 × '+p.wVol.toFixed(2);
+    recompute();
+  }));
+  $('#threshold').addEventListener('change',e=>{p.threshold=parseFloat(e.target.value)||0;recompute();log('调整分数线至 '+p.threshold,'—','参数变更')});
+  $('#maxPick').addEventListener('change',e=>{p.maxPick=parseInt(e.target.value)||20;recompute()});
+}
+function filtered(){
+  const q=state.search.trim().toLowerCase();
+  let a=state.rows.filter(r=>(!q||[r.code,r.name,r.stockCode,r.stockName].join(' ').toLowerCase().includes(q))&&
+    (state.rating==='ALL'||r.rating===state.rating)&&(state.scoreFilter!=='PASS'||score(r)>=state.params.threshold));
+  const k=state.sortKey,dir=state.sortDir;
+  a.sort((x,y)=>{const vx=k==='score'?score(x):x[k],vy=k==='score'?score(y):y[k];
+    if(typeof vx==='number'&&typeof vy==='number')return (vx-vy)*dir;
+    return String(vx||'').localeCompare(String(vy||''),'zh')*dir});
+  return a;
+}
+const JSL_FIELDS=[
+ ['bond_id','代码'],['bond_nm','名称'],['bond_py','拼音'],['price','现价'],['increase_rt','涨跌幅%'],
+ ['stock_id','正股代码'],['stock_nm','正股名称'],['stock_py','正股拼音'],['sprice','正股价'],['sincrease_rt','正股涨跌%'],
+ ['pb','正股PB'],['convert_price','转股价'],['convert_value','转股价值'],['convert_begin','开始转股'],['premium_rt','转股溢价率%'],
+ ['dblow','双低'],['sw_cd','行业代码'],['market_cd','市场代码'],['btype','债券类型'],['list_dt','上市日期'],
+ ['t_flag','标签'],['owned','持仓'],['hold','持有'],['bond_value','纯债价值'],['rating_cd','评级'],
+ ['option_value','期权价值'],['put_convert_price','回售触发价'],['force_redeem_price','强赎触发价'],['convert_amt_ratio','转债流通市值占比%'],['fund_rt','基金持仓'],
+ ['maturity_dt','到期时间'],['year_left','剩余年限'],['curr_iss_amt','剩余规模(亿)'],['volume','成交额(万)'],['svolume','正股成交额'],
+ ['turnover_rt','换手率%'],['ytm_rt','到期税前收益%'],['put_ytm_rt','回售收益%'],['noted','标记'],['last_time','更新时间'],
+ ['qstatus','行情状态'],['sqflag','状态标记'],['pb_flag','PB标记'],['adj_cnt','下修次数'],['adj_scnt','成功下修次数'],
+ ['convert_price_valid','转股价有效'],['convert_price_tips','转股价提示'],['convert_cd_tip','转股提示'],['ref_yield_info','收益参考'],['adjusted','调整标记'],
+ ['orig_iss_amt','原发行规模'],['price_tips','价格提示'],['redeem_dt','赎回日期'],['real_force_redeem_price','实际强赎价'],['option_tip','期权提示'],
+ ['after_next_put_dt','回售后日期'],['icons','图标'],['is_min_price','最低价标记'],['blocked','冻结'],['putting','回售中'],
+ ['force_redeem_price_tip','强赎提示'],['notes','备注'],['volatility_rate','波动率']
+];
+const NUM_COLS=['price','increase_rt','sprice','convert_price','convert_value','premium_rt','dblow','bond_value','put_convert_price','force_redeem_price','convert_amt_ratio','year_left','curr_iss_amt','volume','svolume','turnover_rt','ytm_rt','put_ytm_rt','orig_iss_amt'];
+function cellText(v){
+  if(v===null||v===undefined||v==='')return '—';
+  if(Array.isArray(v))return v.length?v.join(','):'—';
+  if(typeof v==='object')return Object.keys(v).map(k=>k+':'+v[k]).join(' ')||'—';
+  return String(v);
+}
+function colWidth(key,label,rows){
+  let m=label.length*2;
+  rows.slice(0,120).forEach(r=>{const t=cellText(r[key]);if(t.length>m)m=t.length});
+  return Math.min(340,Math.max(70,Math.round(m*7.2+20)));
+}
+function renderTable(){
+  const all=filtered(),per=state.pageSize==='ALL'?Math.max(1,all.length):state.pageSize;
+  const pages=Math.max(1,Math.ceil(all.length/per));
+  if(state.page>pages)state.page=pages;
+  const slice=state.pageSize==='ALL'?all:all.slice((state.page-1)*per,state.page*per);
+  const cols=JSL_FIELDS.filter(c=>!state.hiddenFields.has(c[0]));
+  const widths=cols.map(c=>colWidth(c[0],c[1],slice));
+  const frozen=Math.min(state.frozenCount,cols.length);
+  let h='<thead><tr>',left=0;
+  cols.forEach((c,i)=>{
+    const sty='width:'+widths[i]+'px;min-width:'+widths[i]+'px;'+
+      (i<frozen?'position:sticky;left:'+left+'px;z-index:4;background:#f8fafc;':'');
+    h+='<th data-sort="'+c[0]+'" style="'+sty+'">'+c[1]+(state.sortKey===c[0]?(state.sortDir<0?' ↓':' ↑'):'')+'</th>';
+    left+=widths[i];
+  });
+  h+='<th style="min-width:70px">操作</th></tr></thead><tbody>';
+  slice.forEach(r=>{
+    h+='<tr>';let l=0;
+    cols.forEach((c,i)=>{
+      const sty='width:'+widths[i]+'px;min-width:'+widths[i]+'px;'+
+        (i<frozen?'position:sticky;left:'+l+'px;z-index:2;background:#fff;box-shadow:1px 0 3px rgba(15,23,42,.06);':'')+
+        (NUM_COLS.indexOf(c[0])>=0?'text-align:right;':'');
+      h+='<td style="'+sty+'">'+cellText(r[c[0]])+'</td>';
+      l+=widths[i];
+    });
+    h+='<td><button class="btn sm" data-action="trace" data-id="'+r.id+'">溯源</button></td></tr>';
+  });
+  $('#dataTable').innerHTML=h+'</tbody>';
+  $('#pageInfo').textContent='第 '+state.page+' / '+pages+' 页 · 共 '+all.length+' 条 · 每页 '+(state.pageSize==='ALL'?'全部':per)+' 条 · 显示 '+cols.length+'/'+JSL_FIELDS.length+' 列';
+}
+function renderLogs(){
+  $('#logTable').innerHTML='<thead><tr><th>时间</th><th>操作</th><th>记录数</th><th>状态</th></tr></thead><tbody>'+
+   state.logs.map(l=>'<tr class="logline"><td>'+l.t+'</td><td>'+l.op+'</td><td>'+l.count+'</td><td>'+l.status+'</td></tr>').join('')+'</tbody>';
+}
+const POS_KEY='cb_strategy_positions_v1';
+function loadPositions(){try{return JSON.parse(localStorage.getItem(POS_KEY))||[]}catch(e){return []}}
+function savePositions(){try{localStorage.setItem(POS_KEY,JSON.stringify(state.positions))}catch(e){}}
+function lineInfo(r){const s=score(r),u=rules(s);return{s:s,u:u,prices:[r.price*(1-u[0]/100),r.price*(1-u[1]/100),r.price*(1-u[2]/100)],labels:['建仓线','加仓线','观察线']}}
+function effPrice(r){return r.price*(1-state.dive/100)}
+function hitLine(r){if(!r||r.price===null)return null;const px=effPrice(r),li=lineInfo(r);for(let i=0;i<3;i++){if(px<=li.prices[i])return{idx:i,label:li.labels[i],price:li.prices[i],cls:['l1','l2','l3'][i]}}return null}
+function soldAmount(p){return(p.sells||[]).reduce((a,s)=>a+Number(s.amount||0),0)}
+function remainAmount(p){return Math.max(0,Number(p.amount||0)-soldAmount(p))}
+function groupIndex(code){const ps=picked().slice(0,state.params.maxPick),n=ps.length,n1=Math.round(n*.3),n2=Math.round(n*.4),i=ps.findIndex(x=>x.code===code);return i<0?-1:(i<n1?0:(i<n1+n2?1:2))}
+function groupName(p){const g=groupIndex(p.code);return g<0?'不在当前候选':['第一线 · 建仓 30%','第二线 · 加仓 40%','第三线 · 观察 30%'][g]}
+function nextPoint(p){
+  const r=state.rows.find(x=>x.code===p.code);if(!r)return{txt:'标的不在当前数据',ok:false};
+  const li=lineInfo(r),hit=hitLine(r),next=hit?hit.idx+1:0,px=effPrice(r);
+  if(next>2)return{txt:'已到最深买点（观察线）',ok:true};
+  if(hit)return{txt:(state.dive>0?'模拟价':'现价')+'已到'+hit.label+'，下一档 '+li.labels[next]+' '+fmt(li.prices[next],3),ok:true};
+  return{txt:(state.dive>0?'模拟价':'现价')+' '+fmt(px,3)+'，未到'+li.labels[0]+' '+fmt(li.prices[0],3),ok:false};
+}
+function renderBuyAlerts(){
+  const ps=picked().slice(0,state.params.maxPick),hits=ps.map(r=>({r:r,h:hitLine(r)})).filter(x=>x.h);
+  if(!hits.length){$('#buyAlerts').innerHTML='<div class="alert-box idle">当前'+(state.dive>0?'模拟下探 '+state.dive+'% 后':'行情')+'暂无标的触及买点。可拖动上方滑块模拟下跌检验提示。</div>';return}
+  $('#buyAlerts').innerHTML='<div class="alert-box"><b>🔔 已到买点 '+hits.length+' 只'+(state.dive>0?'（模拟下探 '+state.dive+'%）':'')+'</b><br>'+
+    hits.slice(0,8).map(x=>x.r.name+'（'+x.r.code+'）已到<b>'+x.h.label+'</b> '+fmt(x.h.price,3)+'，'+(state.dive>0?'模拟价 ':'现价 ')+fmt(effPrice(x.r),3)).join('　·　')+(hits.length>8?' …':'')+'</div>';
+}
+function renderHoldings(){
+  const P=state.positions,buy=P.reduce((a,p)=>a+Number(p.amount||0),0),sold=P.reduce((a,p)=>a+soldAmount(p),0);
+  $('#holdCount').textContent='共 '+P.length+' 笔买入';
+  $('#holdingsSummary').innerHTML='<div class="kpis" style="margin-bottom:0">'+
+    [['累计买入','¥'+fmt(buy,0),P.length+' 笔'],['累计卖出','¥'+fmt(sold,0),'含部分卖出'],['剩余未卖','¥'+fmt(buy-sold,0),'按金额口径'],['到下一档点位',P.filter(p=>nextPoint(p).ok).length+' 笔','基于当前价与线价']]
+    .map(x=>'<div class="kpi"><div class="lb">'+x[0]+'</div><div class="v">'+x[1]+'</div><div class="s">'+x[2]+'</div></div>').join('')+'</div>';
+  if(!P.length){$('#holdingsTable').innerHTML='<tbody><tr><td class="hint" style="padding:18px">尚未标记买入。在上方三线明细中点击「标记买入」录入日期与金额。</td></tr></tbody>';return}
+  let h='<thead><tr><th>代码</th><th>名称</th><th>买点</th><th class="num">线价</th><th>买入日期</th><th class="num">买入金额</th><th>点位状态</th><th class="num">已卖</th><th class="num">剩余</th></tr></thead><tbody>';
+  P.slice().reverse().forEach(p=>{const np=nextPoint(p);
+    h+='<tr><td><b>'+p.code+'</b></td><td>'+p.name+'</td><td><span class="ladder '+({0:'l1',1:'l2',2:'l3'}[p.lineIdx]||'lx')+'">'+p.line+'</span></td>'+
+      '<td class="num">'+fmt(p.linePrice,3)+'</td><td>'+p.buyDate+'</td><td class="num">¥'+fmt(p.amount,2)+'</td>'+
+      '<td class="hint">'+np.txt+'</td><td class="num">¥'+fmt(soldAmount(p),2)+'</td><td class="num score">¥'+fmt(remainAmount(p),2)+'</td></tr>'});
+  $('#holdingsTable').innerHTML=h+'</tbody>';
+}
+function renderCompoundHoldings(){
+  const P=state.positions,buy=P.reduce((a,p)=>a+Number(p.amount||0),0),sold=P.reduce((a,p)=>a+soldAmount(p),0);
+  $('#compoundHoldSummary').innerHTML='<div class="kpis" style="margin-bottom:0">'+
+    [['已买入金额','¥'+fmt(buy,0),'同步自三线划线'],['已卖出金额','¥'+fmt(sold,0),'累计'],['剩余未卖出','¥'+fmt(buy-sold,0),'持仓余额'],['持仓笔数',P.length,'笔']]
+    .map(x=>'<div class="kpi"><div class="lb">'+x[0]+'</div><div class="v">'+x[1]+'</div><div class="s">'+x[2]+'</div></div>').join('')+'</div>';
+  if(!P.length){$('#compoundHoldTable').innerHTML='<tbody><tr><td class="hint" style="padding:18px">暂无持仓，买入记录会自动同步到这里。</td></tr></tbody>';return}
+  let h='<thead><tr><th>代码</th><th>名称</th><th>复式分组</th><th>买点</th><th>买入日期</th><th class="num">买入金额</th><th>复式点位判断</th><th>卖出日期</th><th class="num">卖出金额</th><th class="num">剩余未卖</th><th></th></tr></thead><tbody>';
+  P.slice().reverse().forEach(p=>{const sells=p.sells||[],np=nextPoint(p);
+    h+='<tr><td><b>'+p.code+'</b></td><td>'+p.name+'</td><td>'+groupName(p)+'</td><td>'+p.line+'</td><td>'+p.buyDate+'</td>'+
+      '<td class="num">¥'+fmt(p.amount,2)+'</td><td class="hint">'+np.txt+'</td><td>'+(sells.length?sells[sells.length-1].date:'—')+'</td>'+
+      '<td class="num">¥'+fmt(soldAmount(p),2)+'</td><td class="num score">¥'+fmt(remainAmount(p),2)+'</td>'+
+      '<td>'+(remainAmount(p)>0?'<button class="btn sm" data-action="sell" data-id="'+p.pid+'">标记卖出</button>':'<span class="ladder l1">已清仓</span>')+'</td></tr>'});
+  $('#compoundHoldTable').innerHTML=h+'</tbody>';
+}
+function today(){const d=new Date();return d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate())}
+function openModal(title,html,mode,target){
+  $('#modalTitle').textContent=title;$('#modalBody').innerHTML=html;state.modalMode=mode;state.modalTarget=target;
+  $('#modalMask').classList.add('open');$('#modal').classList.add('open');
+}
+function closeModal(){$('#modalMask').classList.remove('open');$('#modal').classList.remove('open');state.modalMode=null;state.modalTarget=null}
+function openBuy(id){
+  const r=state.rows.find(x=>x.id===id);if(!r)return;
+  const li=lineInfo(r),hit=hitLine(r),def=hit?hit.idx:0;
+  const opts=li.labels.map((l,i)=>'<option value="'+i+'" '+(i===def?'selected':'')+'>'+l+' · '+fmt(li.prices[i],3)+(hit&&i===hit.idx?' ← 已触发':'')+'</option>').join('');
+  openModal('标记买入 · '+r.code+' '+r.name,
+    '<div class="fr"><label>转债</label><div class="ro">'+r.name+'（'+r.code+'）　现价 '+fmt(effPrice(r),3)+(state.dive>0?'（模拟下探 '+state.dive+'%）':'')+'　综合分 '+fmt(score(r),2)+'</div></div>'+
+    '<div class="fr"><label>当前买点状态</label><div class="ro">'+(hit?'<span class="ladder '+hit.cls+'">已到'+hit.label+'</span>':'<span class="ladder lx">尚未触及买点（可提前记录）</span>')+'</div></div>'+
+    '<div class="fr"><label>买点档位</label><select id="fLine">'+opts+'</select></div>'+
+    '<div class="fr"><label>买入日期</label><input type="date" id="fDate" value="'+today()+'"></div>'+
+    '<div class="fr"><label>买入金额（元）</label><input type="number" id="fAmount" min="1" step="100" placeholder="例如 10000"></div>','buy',r);
+}
+function openSell(pid){
+  const p=state.positions.find(x=>x.pid===pid);if(!p)return;
+  openModal('标记卖出 · '+p.code+' '+p.name,
+    '<div class="fr"><label>持仓信息</label><div class="ro">'+p.line+' · 买入 '+p.buyDate+' · 买入金额 ¥'+fmt(p.amount,2)+'</div></div>'+
+    '<div class="fr"><label>当前剩余未卖</label><div class="ro">¥'+fmt(remainAmount(p),2)+'</div></div>'+
+    '<div class="fr"><label>卖出日期</label><input type="date" id="fDate" value="'+today()+'"></div>'+
+    '<div class="fr"><label>本次卖出金额（元）</label><input type="number" id="fAmount" min="1" step="100" placeholder="≤ '+fmt(remainAmount(p),2)+'"></div>','sell',p);
+}
+function submitModal(){
+  const mode=state.modalMode;
+  if(mode==='config'){
+    const cv=(($('#fCookie')&&$('#fCookie').value)||'').trim();
+    if(!cv){alert('请粘贴完整 Cookie');return}
+    fetch('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({cookie:cv})})
+      .then(r=>r.json()).then(j=>{closeModal();renderDSConfig(j);log('更新集思录 Cookie',1,'成功');alert('Cookie 已保存到本地后端配置');})
+      .catch(e=>alert('保存失败：'+e.message));
+    return;
+  }
+  if(mode==='columns'){
+    state.hiddenFields=new Set([...document.querySelectorAll('#modalBody input[type=checkbox]')].filter(x=>!x.checked).map(x=>x.dataset.field));
+    state.frozenCount=parseInt($('#fFrozen').value)||0;
+    closeModal();renderTable();log('列显示设置',state.hiddenFields.size,'已保存');return;
+  }
+  const amt=parseFloat($('#fAmount').value),dt=$('#fDate').value;
+  if(!dt){alert('请填写日期');return}
+  if(!(amt>0)){alert('金额必须大于 0');return}
+  if(mode==='buy'){
+    const r=state.modalTarget,li=lineInfo(r),idx=parseInt($('#fLine').value);
+    state.positions.push({pid:'p'+Date.now()+Math.floor(Math.random()*1000),code:r.code,name:r.name,line:li.labels[idx],lineIdx:idx,linePrice:li.prices[idx],buyDate:dt,amount:amt,sells:[]});
+    log('标记买入 '+r.code,1,'成功 · ¥'+fmt(amt,2));
+  }else if(mode==='sell'){
+    const p=state.modalTarget;
+    if(amt>remainAmount(p)+0.001){alert('卖出金额不能超过剩余未卖 ¥'+fmt(remainAmount(p),2));return}
+    p.sells=p.sells||[];p.sells.push({date:dt,amount:amt});
+    log('标记卖出 '+p.code,1,'成功 · ¥'+fmt(amt,2));
+  }
+  savePositions();closeModal();recompute();
+  alert(mode==='buy'?'买入已记录并同步至持仓':'卖出已记录，剩余未卖已更新');
+}
+function renderDSStatus(st){
+  $('#dsStatus').textContent=st.cookie_configured?('Cookie 已配置 '+st.cookie_masked):'未配置 Cookie（游客模式）';
+  $('#dsDetail').textContent='最后采集 '+(st.last_fetch||'—')+' · 库存 '+st.bond_count+' 条 · 服务端 '+st.server_time;
+}
+function renderDSConfig(j){
+  $('#dsStatus').textContent=j.cookie_configured?('Cookie 已配置 '+j.cookie_masked):'未配置 Cookie（游客模式）';
+}
+function useServerData(pb){
+  if(!pb.rows||!pb.rows.length)return false;
+  state.rows=pb.rows.map((x,i)=>Object.assign({id:x.id||i+1},x));
+  state.meta=pb.meta;state.serverMode=true;
+  const blocked=new Set();pb.rows.forEach(r=>(r.member_fields||[]).forEach(f=>blocked.add(f)));
+  ['bond_value','option_value','fund_rt','volatility_rate','put_ytm_rt'].forEach(k=>{if(blocked.has(k))state.hiddenFields.add(k)});
+  $('#dataStatus').textContent=state.rows.length+' 条记录 · '+pb.meta.capturedAt+'（服务端）';
+  rebuildRatingFilter();recompute();return true;
+}
+function rebuildRatingFilter(){
+  const sel=$('#ratingFilter');sel.innerHTML='<option value="ALL">全部评级</option>';
+  [...new Set(state.rows.map(r=>r.rating).filter(Boolean))].sort().forEach(r=>{
+    const o=document.createElement('option');o.value=r;o.textContent=r;sel.appendChild(o);
+  });
+}
+async function initServer(){
+  try{
+    const st=await (await fetch('/api/status')).json();renderDSStatus(st);
+    const pb=await (await fetch('/api/bonds')).json();
+    if(useServerData(pb))log('载入服务端数据',state.rows.length,'成功');
+  }catch(e){
+    $('#dsStatus').textContent='后端未连接 · 当前为本地演示数据';
+    $('#dsDetail').textContent='请运行 一键运行.bat 后刷新页面';
+  }
+}
+async function fetchRemote(){
+  $('#dsStatus').textContent='采集中，请稍候…';
+  try{
+    const r=await fetch('/api/fetch',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+    const j=await r.json();
+    if(!j.ok){alert('采集失败：'+j.error);renderDSStatus(await (await fetch('/api/status')).json());return}
+    const pb=await (await fetch('/api/bonds')).json();
+    useServerData(pb);
+    renderDSStatus(await (await fetch('/api/status')).json());
+    log('采集集思录数据',j.count,'成功'+(j.member_fields_blocked.length?' · 会员字段未解锁':''));
+    alert('采集完成：'+j.count+' 条'+(j.member_fields_blocked.length?'\n会员字段需登录解锁：'+j.member_fields_blocked.join(', '):''));
+  }catch(e){alert('请求失败：'+e.message);renderDSStatus(await (await fetch('/api/status')).json())}
+}
+async function refreshScores(){
+  $('#scoreStatus').textContent='抓取中，请稍候（约 1–2 分钟）…';
+  try{
+    const r=await fetch('/api/score/refresh',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+    const j=await r.json();
+    if(!j.ok){alert('重算失败：'+j.error);$('#scoreStatus').textContent='重算失败';return}
+    const pb=await (await fetch('/api/bonds')).json();useServerData(pb);
+    $('#scoreStatus').textContent='已更新 '+j.success+'/'+j.total+' 只 · '+j.start_date+' 至 '+j.end_date;
+    log('重算价格分',j.success,'成功'+(j.failed.length?' · 失败 '+j.failed.length:''));
+    alert('评分重算完成：成功 '+j.success+' 只'+(j.failed.length?'，失败 '+j.failed.length+' 只':''));
+  }catch(e){alert('请求失败：'+e.message);$('#scoreStatus').textContent='重算失败'}
+}
+async function startAutoLogin(){
+  $('#dsStatus').textContent='正在打开登录浏览器…';
+  try{
+    const r=await fetch('/api/login/start',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+    const j=await r.json();
+    if(!j.ok){alert('启动失败：'+j.error);return}
+    pollLogin();
+  }catch(e){alert('请求失败：'+e.message)}
+}
+function pollLogin(){
+  let n=0;
+  const timer=setInterval(async()=>{
+    n++;
+    try{
+      const st=await (await fetch('/api/login/status')).json();
+      const msg=st.status==='waiting'?('请在浏览器窗口登录（'+n*2+'s）'):
+                st.status==='starting'?'正在启动浏览器…':
+                st.status==='success'?'Cookie 已自动保存':(st.message||st.status);
+      $('#dsStatus').textContent=msg;
+      if(st.status==='success'){
+        clearInterval(timer);
+        renderDSConfig({cookie_configured:true,cookie_masked:'已自动获取'});
+        log('自动登录获取 Cookie',1,'成功');
+        alert('登录成功，Cookie 已自动保存。现在可以点「刷新集思录数据」了。');
+      }else if(st.status==='failed'){
+        clearInterval(timer);alert('自动登录失败：'+st.message);
+      }else if(n>180){clearInterval(timer);alert('等待超时，可改用手动配置 Cookie')}
+    }catch(e){clearInterval(timer);alert('状态查询失败：'+e.message)}
+  },2000);
+}
+function openColumnSettings(){
+  const boxes=JSL_FIELDS.map(f=>'<label style="display:inline-flex;align-items:center;gap:4px;margin:3px 10px 3px 0;font-size:12px;white-space:nowrap"><input type="checkbox" data-field="'+f[0]+'" '+(state.hiddenFields.has(f[0])?'':'checked')+'>'+f[1]+'</label>').join('');
+  const html='<div class="fr"><label>显示字段（取消勾选即隐藏）</label><div style="max-height:300px;overflow:auto;border:1px solid var(--line);border-radius:6px;padding:9px">'+boxes+'</div></div>'+
+    '<div class="fr"><label>冻结左侧列数</label><select id="fFrozen"><option value="0">不冻结</option><option value="1">冻结 1 列</option><option value="2">冻结 2 列</option><option value="3">冻结 3 列</option></select></div>'+
+    '<div style="display:flex;gap:8px;align-items:center"><button class="btn sm" data-action="reset-columns">恢复默认</button><span class="hint">冻结后向右滚动时左侧列保持可见；列宽按内容自动适配</span></div>';
+  openModal('列显示设置',html,'columns',null);
+  $('#fFrozen').value=String(state.frozenCount);
+}
+function openConfigModal(){
+  openModal('配置集思录 Cookie',
+    '<div class="fr"><label>获取方式</label><div class="ro">打开集思录登录页并登录 → F12 → Network → 刷新 → 找 cb_list_new 请求 → Headers 中复制 Cookie 整行</div></div>'+
+    '<div class="fr"><label>Cookie（仅保存在本地后端）</label><textarea id="fCookie" rows="5" style="width:100%;padding:8px;font-family:inherit;font-size:12px" placeholder="粘贴完整 Cookie"></textarea></div>',
+    'config',null);
+}
+function exportHoldingsCSV(){
+  const head=['代码','名称','买点','线价','买入日期','买入金额','复式分组','卖出日期','卖出金额','剩余未卖'];
+  const lines=[head.join(',')].concat(state.positions.map(p=>[p.code,p.name,p.line,fmt(p.linePrice,3),p.buyDate,fmt(p.amount,2),groupName(p),(p.sells||[]).map(s=>s.date).join(' / '),fmt(soldAmount(p),2),fmt(remainAmount(p),2)].map(csvEscape).join(',')));
+  download('持仓明细.csv','\uFEFF'+lines.join('\r\n'),'text/csv;charset=utf-8');
+  log('导出持仓明细',state.positions.length,'成功');
+}
+function makeTrace(r){
+  const s=score(r),u=rules(s);
+  return {
+    数据来源:state.meta.sources.map(x=>x.name+'（'+x.covers+'）').join('；'),
+    采集时间:state.meta.capturedAt,
+    原始行号:'数据源-jsl 第 '+(r.id+1)+' 行',
+    快照字段:{代码:r.code,转债名称:r.name,评级:r.rating,现价:r.price,正股振幅:r.amplitude,评级分:r.ratingScore,振幅分:r.volScore,转股价值:r.convertValue,溢价率:r.premium,剩余规模:r.scale},
+    计算过程:'评级分 '+r.ratingScore+' × '+state.params.wRating+' + 振幅分 '+r.volScore+' × '+state.params.wVol+' = '+fmt(s,2),
+    三线价格:{建仓线:fmt(r.price*(1-u[0]/100),3),加仓线:fmt(r.price*(1-u[1]/100),3),观察线:fmt(r.price*(1-u[2]/100),3),回撤比例:u[0]+'% / '+u[1]+'% / '+u[2]+'%'},
+    规则版本:'rating70_vol30_v1（参数可在面板调整并重放）',
+    数据指纹:(r.code+'_'+r.ratingScore+'_'+r.volScore+'_'+s).replace(/[^a-zA-Z0-9\u4e00-\u9fa5_]/g,'')
+  };
+}
+function openTrace(id){
+  const r=state.rows.find(x=>x.id===id);if(!r)return;state.selected=r;
+  const t=makeTrace(r),snap=Object.entries(t.快照字段).map(([k,v])=>'<div>'+k+'</div><div>'+(v===null?'—':v)+'</div>').join('');
+  const tri=Object.entries(t.三线价格).map(([k,v])=>'<div>'+k+'</div><div>'+v+'</div>').join('');
+  $('#traceTitle').textContent=r.code+' · '+r.name;
+  $('#traceBody').innerHTML=
+   '<div class="chain"><div class="node">集思录导出<small>原始 CSV 快照</small></div><span class="arrow">→</span>'+
+   '<div class="node">本地留档<small>行号 '+(r.id+1)+' · '+t.采集时间+'</small></div><span class="arrow">→</span>'+
+   '<div class="node">评分引擎<small>纯函数可重放</small></div><span class="arrow">→</span>'+
+   '<div class="node">三线计算<small>规则版本 v1</small></div></div>'+
+   '<h3>原始字段快照</h3><div class="kv">'+snap+'</div>'+
+   '<h3 style="margin:18px 0 8px">评分计算过程</h3><div class="formula">'+t.计算过程+'<br><span class="hl">综合分 '+fmt(score(r),2)+'</span> → '+(score(r)>=state.params.threshold?'达标':'未达标')+'</div>'+
+   '<h3 style="margin:18px 0 8px">三线价格推导</h3><div class="kv">'+tri+'</div>'+
+   '<h3 style="margin:18px 0 8px">溯源元数据</h3><div class="kv">'+
+   '<div>数据来源</div><div style="grid-column:1/-1">'+t.数据来源+'</div>'+
+   '<div>规则版本</div><div>'+t.规则版本+'</div><div>数据指纹</div><div>'+t.数据指纹+'</div></div>'+
+   '<div style="margin-top:18px"><button class="btn primary" data-action="trace-export">导出该条记录 JSON</button></div>';
+  $('#drawer').classList.add('open');$('#mask').classList.add('open');
+}
+function closeDrawer(){$('#drawer').classList.remove('open');$('#mask').classList.remove('open')}
+function download(name,text,type){
+  const blob=new Blob([text],{type:type||'text/plain;charset=utf-8'}),a=document.createElement('a');
+  a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+}
+const KEY_MAP={id:'原始行号',code:'代码',name:'名称',rating:'评级',price:'现价',change:'涨跌幅',stockCode:'正股代码',stockName:'正股名称',stockPrice:'正股价',pb:'正股PB',convertPrice:'转股价',convertValue:'转股价值',premium:'转股溢价率',dualLow:'双低',cbVol:'集思录波动率',amplitude:'正股振幅',ratingScore:'评级分（安全）',volScore:'振幅分（波动）',maturity:'到期时间',scale:'剩余规模（亿）',volume:'成交额（万）',turnover:'换手率'};
+function csvEscape(v){v=v===null||v===undefined?'':String(v);return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v}
+function toCSV(rows,withTrace){
+  const keys=Object.keys(DATA.rows[0]).filter(k=>k!=='_score'&&k!=='_rules');
+  const head=keys.map(k=>KEY_MAP[k]||k).concat(withTrace?['数据来源','采集时间','原始行号','计算过程','规则版本','数据指纹']:[]);
+  const lines=[head.map(csvEscape).join(',')];
+  rows.forEach(r=>{const t=withTrace?makeTrace(r):null;
+    lines.push(keys.map(k=>r[k]).concat(withTrace?[t.数据来源,t.采集时间,t.原始行号,t.计算过程,t.规则版本,t.数据指纹]:[]).map(csvEscape).join(','))});
+  return '\uFEFF'+lines.join('\r\n');
+}
+function exportJSON(){
+  const payload={meta:Object.assign({},state.meta,{exportedAt:now(),params:Object.assign({},state.params)}),
+    rows:state.rows.map(r=>{const t=makeTrace(r),o={};Object.keys(r).forEach(k=>{if(!k.startsWith('_'))o[k]=r[k]});o._trace=t;return o}),
+    positions:state.positions};
+  download('可转债策略数据_含溯源.json',JSON.stringify(payload,null,2),'application/json;charset=utf-8');log('导出 JSON（含溯源）',state.rows.length,'成功');
+}
+function parseCSV(text){
+  const lines=text.replace(/^\uFEFF/,'').split(/\r?\n/).filter(Boolean);
+  const pl=l=>{const o=[];let c='',q=false;for(let i=0;i<l.length;i++){const ch=l[i];if(ch==='"'){if(q&&l[i+1]==='"'){c+='"';i++}else q=!q}else if(ch===','&&!q){o.push(c);c=''}else c+=ch}o.push(c);return o};
+  const head=pl(lines[0]).map(h=>Object.keys(KEY_MAP).find(k=>KEY_MAP[k]===h)||h);
+  return lines.slice(1).map(l=>{const v=pl(l),o={};head.forEach((h,i)=>o[h]=v[i]);return o});
+}
+function ingest(name,text){
+  let rows;
+  try{
+    if(name.endsWith('.json')){const o=JSON.parse(text);rows=o.rows||o;if(o.meta)state.meta=Object.assign({},state.meta,o.meta,{capturedAt:o.meta.exportedAt||now()});if(Array.isArray(o.positions)){state.positions=o.positions;savePositions()}}
+    else rows=parseCSV(text);
+    if(!Array.isArray(rows)||!rows.length)throw new Error('无有效数据');
+    const clean=rows.map((r,i)=>{
+      const o={};Object.keys(DATA.rows[0]).forEach(k=>{o[k]=r[k]===undefined||r[k]===''?null:r[k]});
+      ['price','amplitude','ratingScore','volScore','scale','premium','change','convertValue','stockPrice','volume','turnover','pb','dualLow','cbVol'].forEach(k=>{o[k]=o[k]===null?null:Number(o[k])});
+      o.id=(r.id!==undefined&&r.id!==null)?Number(r.id):i+1;return o;
+    }).filter(r=>r.code&&r.name);
+    if(!clean.length)throw new Error('校验失败：代码/名称为空');
+    state.rows=clean;state.meta.capturedAt=now();$('#dataStatus').textContent=state.rows.length+' 条记录 · '+state.meta.capturedAt;
+    recompute();log('导入 '+name,clean.length,'成功 · 字段校验通过');alert('导入成功：'+clean.length+' 条记录');
+  }catch(e){log('导入 '+name,0,'失败 · '+e.message);alert('导入失败：'+e.message)}
+}
+document.addEventListener('click',e=>{
+  const st=e.target.closest('[data-strategy]');
+  if(st){const id=st.dataset.strategy,s=state.strategies.find(x=>x.id===id);
+    if(!s.enabled){alert('「'+s.name+'」尚未配置评分规则。正式版可在 strategies/ 目录新增策略模块并注册。');return}
+    state.strategy=id;renderStrategies();updateStrategyBar();setView('overview');return}
+  const so=e.target.closest('[data-sort]');
+  if(so){const k=so.dataset.sort;state.sortDir=(state.sortKey===k&&state.sortDir<0)?1:-1;state.sortKey=k;renderTable();return}
+  const tb=e.target.closest('#strategyTabs .tab');if(tb){setView(tb.dataset.view);return}
+  const t=e.target.closest('[data-action]');if(!t)return;
+  const a=t.dataset.action;
+  if(a==='toggle-sidebar')toggleSidebar();
+  else if(a==='fetch-remote')fetchRemote();
+  else if(a==='open-login')window.open('https://www.jisilu.cn/web/data/cb/list','_blank');
+  else if(a==='config-cookie')openConfigModal();
+  else if(a==='export-server')window.location.href='/api/export?format=csv';
+  else if(a==='score-refresh')refreshScores();
+  else if(a==='auto-login')startAutoLogin();
+  else if(a==='column-settings')openColumnSettings();
+  else if(a==='reset-columns'){
+    state.hiddenFields=new Set(DEFAULT_HIDDEN);
+    const blocked=new Set();state.rows.forEach(r=>(r.member_fields||[]).forEach(f=>blocked.add(f)));
+    ['bond_value','option_value','fund_rt','volatility_rate','put_ytm_rt'].forEach(k=>{if(blocked.has(k))state.hiddenFields.add(k)});
+    state.frozenCount=1;closeModal();renderTable();
+  }
+  else if(a==='buy')openBuy(Number(t.dataset.id));
+  else if(a==='sell')openSell(t.dataset.id);
+  else if(a==='close-modal')closeModal();
+  else if(a==='submit-modal')submitModal();
+  else if(a==='export-holdings')exportHoldingsCSV();
+  else if(a==='trace')openTrace(Number(t.dataset.id));
+  else if(a==='close-drawer')closeDrawer();
+  else if(a==='goto-io')setView('io');
+  else if(a==='goto-arch')setView('arch');
+  else if(a==='back-strategy')setView('overview');
+  else if(a==='page-prev'){state.page=Math.max(1,state.page-1);renderTable()}
+  else if(a==='page-next'){state.page++;renderTable()}
+  else if(a==='export-csv-all'){download('可转债策略数据_全量.csv',toCSV(state.rows,true),'text/csv;charset=utf-8');log('导出 CSV（全量+溯源）',state.rows.length,'成功')}
+  else if(a==='export-csv-view'){download('可转债策略数据_当前视图.csv',toCSV(filtered(),false),'text/csv;charset=utf-8');log('导出 CSV（当前视图）',filtered().length,'成功')}
+  else if(a==='export-json')exportJSON();
+  else if(a==='export-config'){download('策略配置.json',JSON.stringify({strategy:state.strategy,params:state.params,exportedAt:now()},null,2),'application/json;charset=utf-8');log('导出策略配置',1,'成功')}
+  else if(a==='export-picks'){download('三线候选清单.csv',toCSV(picked().slice(0,state.params.maxPick),true),'text/csv;charset=utf-8');log('导出三线候选清单',Math.min(picked().length,state.params.maxPick),'成功')}
+  else if(a==='trace-export'&&state.selected){download(state.selected.code+'_溯源.json',JSON.stringify(makeTrace(state.selected),null,2),'application/json;charset=utf-8');log('导出单条溯源记录',1,'成功')}
+  else if(a==='new-strategy'){
+    const nm=prompt('新策略名称（演示插件注册）：','新策略');
+    if(nm&&nm.trim()){const id='s'+Date.now();state.strategies.push({id:id,name:nm.trim(),desc:'待接入评分规则',enabled:false,ic:'新'});renderStrategies();log('注册策略插件',1,'成功 · '+nm.trim())}
+  }
+});
+$('#pageSize').addEventListener('change',e=>{state.pageSize=e.target.value==='ALL'?'ALL':parseInt(e.target.value);state.page=1;renderTable()});
+$('#dive').addEventListener('input',e=>{state.dive=parseFloat(e.target.value);$('#diveV').textContent=state.dive+'%';recompute()});
+$('#search').addEventListener('input',e=>{state.search=e.target.value;state.page=1;renderTable()});
+$('#ratingFilter').addEventListener('change',e=>{state.rating=e.target.value;state.page=1;renderTable()});
+$('#scoreFilter').addEventListener('change',e=>{state.scoreFilter=e.target.value;state.page=1;renderTable()});
+$('#file').addEventListener('change',e=>{if(e.target.files[0]){const f=e.target.files[0],rd=new FileReader();rd.onload=ev=>ingest(f.name,ev.target.result);rd.readAsText(f,'utf-8');e.target.value=''}});
+const drop=$('#drop');
+drop.addEventListener('click',()=>$('#file').click());
+['dragenter','dragover'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.add('over')}));
+['dragleave','drop'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.remove('over')}));
+drop.addEventListener('drop',e=>{const f=e.dataTransfer.files[0];if(f){const rd=new FileReader();rd.onload=ev=>ingest(f.name,ev.target.result);rd.readAsText(f,'utf-8')}});
+
+$('#dataStatus').textContent=state.rows.length+' 条记录 · '+state.meta.capturedAt+'（本地演示）';
+renderStrategies();updateStrategyBar();renderParams();renderLogs();recompute();rebuildRatingFilter();initServer();
+$('#scoreStatus').textContent='未重算（当前为集思录波动率口径）';
+})();
+</script>
+</body>
+</html>
