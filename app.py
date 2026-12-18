@@ -503,6 +503,60 @@ def api_score_status():
     return jresp({"price_points": pts, "rows": [dict(r) for r in rs]})
 
 
+@app.route("/api/price/codes")
+def api_price_codes():
+    """列出已有历史收盘价的标的，供前端下拉选择。"""
+    with db() as conn:
+        rs = conn.execute("""
+            SELECT p.code, COALESCE(b.name, p.code) AS name,
+                   COUNT(*) AS points, MIN(p.trade_date) AS first_date,
+                   MAX(p.trade_date) AS last_date
+            FROM price_series p LEFT JOIN bonds b ON b.code = p.code
+            GROUP BY p.code ORDER BY p.code
+        """).fetchall()
+    return jresp({"rows": [dict(r) for r in rs]})
+
+
+@app.route("/api/price/series")
+def api_price_series():
+    """按标的 + 时间范围返回收盘价序列，附区间统计。"""
+    code = request.args.get("code", "").strip()
+    start = request.args.get("start", "").strip()
+    end = request.args.get("end", "").strip()
+    if not code:
+        return jresp({"error": "缺少 code 参数"}, 400)
+    sql = "SELECT trade_date, close FROM price_series WHERE code=?"
+    args = [code]
+    if start:
+        sql += " AND trade_date>=?"
+        args.append(start)
+    if end:
+        sql += " AND trade_date<=?"
+        args.append(end)
+    sql += " ORDER BY trade_date"
+    with db() as conn:
+        rs = conn.execute(sql, args).fetchall()
+        name_row = conn.execute("SELECT name FROM bonds WHERE code=?", (code,)).fetchone()
+    rows = [[r["trade_date"], r["close"]] for r in rs]
+    stats = {}
+    if rows:
+        vals = [r[1] for r in rows]
+        lo, hi = min(vals), max(vals)
+        lo_date = rows[vals.index(lo)][0]
+        hi_date = rows[vals.index(hi)][0]
+        stats = {
+            "points": len(rows),
+            "first_date": rows[0][0], "last_date": rows[-1][0],
+            "first_close": rows[0][1], "last_close": rows[-1][1],
+            "min_close": lo, "min_date": lo_date,
+            "max_close": hi, "max_date": hi_date,
+            "amplitude": (hi - lo) / lo if lo else 0,
+            "change": (rows[-1][1] - rows[0][1]) / rows[0][1] if rows[0][1] else 0,
+        }
+    return jresp({"code": code, "name": name_row["name"] if name_row else code,
+                  "rows": rows, "stats": stats})
+
+
 @app.route("/api/export")
 def api_export():
     payload = bonds_payload()

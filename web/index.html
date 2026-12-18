@@ -174,6 +174,7 @@ code{background:#f1f5f9;padding:1px 5px;border-radius:4px;font-size:12px;color:#
   <div class="tab active" data-view="overview">策略总览</div>
   <div class="tab" data-view="all-bonds">全部可转债</div>
   <div class="tab" data-view="scoring">评分计算</div>
+  <div class="tab" data-view="history">历史价格</div>
   <div class="tab" data-view="lines">三线划线</div>
   <div class="tab" data-view="compound">复式计算</div>
 </nav>
@@ -262,6 +263,48 @@ code{background:#f1f5f9;padding:1px 5px;border-radius:4px;font-size:12px;color:#
   <div class="card">
     <div class="ch">逐标的评分明细 <span class="badge" id="scoreCount"></span></div>
     <div style="max-height:560px;overflow:auto"><table id="scoringTable"></table></div>
+  </div>
+</section>
+
+<section class="view" id="view-history">
+  <div class="head"><h2>历史价格</h2><span class="hint">正股收盘价来自搜狐行情，重算价格分时入库；可按标的与时间范围查看趋势与明细</span></div>
+  <div class="card">
+    <div class="cb" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+      <label class="hint">标的</label>
+      <select id="histCode" style="min-width:180px"><option value="">加载中…</option></select>
+      <label class="hint">时间范围</label>
+      <select id="histRange">
+        <option value="all">全部</option>
+        <option value="1m">近 1 月</option>
+        <option value="3m">近 3 月</option>
+        <option value="6m">近 6 月</option>
+        <option value="1y">近 1 年</option>
+        <option value="3y">近 3 年</option>
+        <option value="custom">自定义</option>
+      </select>
+      <span id="histCustom" style="display:none;gap:6px;align-items:center">
+        <input type="date" id="histStart"><span class="hint">至</span><input type="date" id="histEnd">
+        <button class="btn sm" data-action="hist-apply">应用</button>
+      </span>
+      <div class="spacer"></div>
+      <button class="btn sm" data-action="hist-export">导出区间 CSV</button>
+    </div>
+  </div>
+  <div class="kpis" id="histStats"></div>
+  <div class="card">
+    <div class="ch">收盘价趋势 <span class="badge" id="histChartTitle">—</span></div>
+    <div class="cb" style="position:relative">
+      <canvas id="histChart" style="width:100%;height:320px;display:block"></canvas>
+      <div id="histTip" style="display:none;position:absolute;pointer-events:none;background:#1f2937;color:#fff;padding:6px 9px;border-radius:6px;font-size:12px;white-space:nowrap;z-index:5"></div>
+    </div>
+  </div>
+  <div class="card">
+    <div class="ch">区间明细 <span class="badge" id="histRowCount"></span></div>
+    <div style="max-height:420px;overflow:auto"><table id="histTable"></table></div>
+    <div class="pager"><span id="histPageInfo"></span>
+      <button class="btn sm" data-action="hist-prev">上一页</button>
+      <button class="btn sm" data-action="hist-next">下一页</button>
+    </div>
   </div>
 </section>
 
@@ -1863,6 +1906,7 @@ const state={
   search:'',rating:'ALL',scoreFilter:'ALL',sortKey:'score',sortDir:-1,page:1,pageSize:10,
   hiddenFields:new Set(DEFAULT_HIDDEN),
   frozenCount:1,
+  hist:{rows:[],stats:{},code:'',name:'',page:1,pageSize:30},
   selected:null,
   positions:loadPositions(),modalMode:null,modalTarget:null,
   logs:[{t:now(),op:'载入演示数据集',count:DATA.rows.length,status:'成功 · 校验通过'}]
@@ -2059,6 +2103,115 @@ function renderTable(){
   });
   $('#dataTable').innerHTML=h+'</tbody>';
   $('#pageInfo').textContent='第 '+state.page+' / '+pages+' 页 · 共 '+all.length+' 条 · 每页 '+(state.pageSize==='ALL'?'全部':per)+' 条 · 显示 '+cols.length+'/'+JSL_FIELDS.length+' 列';
+}
+async function initHistory(){
+  try{
+    const j=await (await fetch('/api/price/codes')).json();
+    const sel=$('#histCode');sel.innerHTML='';
+    if(!j.rows||!j.rows.length){
+      sel.innerHTML='<option value="">暂无历史数据</option>';
+      $('#histChartTitle').textContent='请先在「评分计算」页重算价格分';return;
+    }
+    j.rows.forEach(r=>{const o=document.createElement('option');o.value=r.code;o.textContent=r.name+'（'+r.code+'）'+r.points+'点';sel.appendChild(o)});
+    sel.value=j.rows[0].code;
+    await loadHistory();
+  }catch(e){$('#histChartTitle').textContent='历史数据加载失败：'+e.message}
+}
+function rangeDates(){
+  const r=$('#histRange').value;
+  if(r==='custom')return [$('#histStart').value,$('#histEnd').value];
+  const today=new Date(),start=new Date(today);
+  if(r==='1m')start.setMonth(start.getMonth()-1);
+  else if(r==='3m')start.setMonth(start.getMonth()-3);
+  else if(r==='6m')start.setMonth(start.getMonth()-6);
+  else if(r==='1y')start.setFullYear(start.getFullYear()-1);
+  else if(r==='3y')start.setFullYear(start.getFullYear()-3);
+  else return ['',''];
+  const f=d=>d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate());
+  return [f(start),f(today)];
+}
+async function loadHistory(){
+  const code=$('#histCode').value;if(!code)return;
+  const [s,e]=rangeDates();
+  const q='?code='+encodeURIComponent(code)+(s?'&start='+s:'')+(e?'&end='+e:'');
+  try{
+    const j=await (await fetch('/api/price/series'+q)).json();
+    state.hist={rows:j.rows||[],stats:j.stats||{},code:j.code,name:j.name,page:1,pageSize:30};
+    renderHistStats();renderHistTable();drawHistChart();
+    $('#histChartTitle').textContent=j.name+'（'+j.code+'）'+((s||e)?(' · '+s+' 至 '+e):'');
+  }catch(err){$('#histChartTitle').textContent='加载失败：'+err.message}
+}
+function renderHistStats(){
+  const s=state.hist.stats;
+  const k=[['区间起止',s.first_date&&s.last_date?(s.first_date+' ~ '+s.last_date):'—',s.points+' 个交易日'],
+    ['区间最低',s.min_close!=null?fmt(s.min_close,2):'—',s.min_date||''],
+    ['区间最高',s.max_close!=null?fmt(s.max_close,2):'—',s.max_date||''],
+    ['区间振幅',s.amplitude!=null?(s.amplitude*100).toFixed(2)+'%':'—','(最高−最低)/最低'],
+    ['区间涨跌',s.change!=null?(s.change*100).toFixed(2)+'%':'—',fmt(s.first_close,2)+' → '+fmt(s.last_close,2)]];
+  $('#histStats').innerHTML=k.map(x=>'<div class="kpi"><div class="lb">'+x[0]+'</div><div class="v">'+x[1]+'</div><div class="s">'+x[2]+'</div></div>').join('');
+}
+function renderHistTable(){
+  const h=state.hist,all=h.rows,pages=Math.max(1,Math.ceil(all.length/h.pageSize));
+  if(h.page>pages)h.page=pages;
+  const slice=all.slice((h.page-1)*h.pageSize,h.page*h.pageSize);
+  let t='<thead><tr><th>日期</th><th class="num">收盘价</th><th class="num">较前日</th></tr></thead><tbody>';
+  const idx0=(h.page-1)*h.pageSize;
+  slice.forEach((r,i)=>{
+    const prev=all[idx0+i-1],chg=prev?((r[1]-prev[1])/prev[1]*100):null;
+    const cls=chg==null?'':(chg>0?'up':(chg<0?'down':''));
+    t+='<tr><td>'+r[0]+'</td><td class="num">'+fmt(r[1],3)+'</td><td class="num '+cls+'">'+(chg==null?'—':(chg>0?'+':'')+chg.toFixed(2)+'%')+'</td></tr>';
+  });
+  $('#histTable').innerHTML=t+'</tbody>';
+  $('#histRowCount').textContent='共 '+all.length+' 条';
+  $('#histPageInfo').textContent='第 '+h.page+' / '+pages+' 页 · 每页 '+h.pageSize+' 条';
+}
+function drawHistChart(){
+  const cv=$('#histChart'),rows=state.hist.rows;
+  if(!cv||!rows.length){if(cv)cv.getContext('2d').clearRect(0,0,cv.width,cv.height);return}
+  const dpr=window.devicePixelRatio||1,W=cv.clientWidth,H=cv.clientHeight;
+  cv.width=W*dpr;cv.height=H*dpr;const ctx=cv.getContext('2d');ctx.scale(dpr,dpr);
+  ctx.clearRect(0,0,W,H);
+  const pad={l:52,r:14,t:14,b:28},cw=W-pad.l-pad.r,chh=H-pad.t-pad.b;
+  const vals=rows.map(r=>r[1]),lo=Math.min(...vals),hi=Math.max(...vals),span=(hi-lo)||1;
+  const x=i=>pad.l+(rows.length===1?cw/2:i/(rows.length-1)*cw);
+  const y=v=>pad.t+chh-((v-lo)/span)*chh;
+  // grid + y labels
+  ctx.strokeStyle='#e5e7eb';ctx.fillStyle='#6b7280';ctx.font='11px sans-serif';ctx.textAlign='right';
+  for(let i=0;i<=4;i++){const v=lo+span*i/4,yy=y(v);
+    ctx.beginPath();ctx.moveTo(pad.l,yy);ctx.lineTo(W-pad.r,yy);ctx.stroke();
+    ctx.fillText(v.toFixed(2),pad.l-6,yy+4)}
+  // line + area
+  ctx.beginPath();rows.forEach((r,i)=>{const px=x(i),py=y(r[1]);i?ctx.lineTo(px,py):ctx.moveTo(px,py)});
+  ctx.strokeStyle='#0f766e';ctx.lineWidth=1.6;ctx.stroke();
+  ctx.lineTo(x(rows.length-1),pad.t+chh);ctx.lineTo(x(0),pad.t+chh);ctx.closePath();
+  const g=ctx.createLinearGradient(0,pad.t,0,pad.t+chh);g.addColorStop(0,'rgba(15,118,110,.25)');g.addColorStop(1,'rgba(15,118,110,.01)');
+  ctx.fillStyle=g;ctx.fill();
+  // x labels
+  ctx.fillStyle='#6b7280';ctx.textAlign='center';
+  const step=Math.max(1,Math.floor(rows.length/6));
+  for(let i=0;i<rows.length;i+=step){ctx.fillText(rows[i][0].slice(5),x(i),H-8)}
+  // min/max markers
+  const s=state.hist.stats;
+  [[s.min_date,s.min_close,'#16a34a'],[s.max_date,s.max_close,'#dc2626']].forEach(m=>{
+    if(!m[0])return;const i=rows.findIndex(r=>r[0]===m[0]);if(i<0)return;
+    ctx.beginPath();ctx.arc(x(i),y(m[1]),4,0,Math.PI*2);ctx.fillStyle=m[2];ctx.fill();
+  });
+  // hover
+  cv.onmousemove=e=>{
+    const rect=cv.getBoundingClientRect(),mx=e.clientX-rect.left;
+    let i=Math.round((mx-pad.l)/cw*(rows.length-1));i=Math.max(0,Math.min(rows.length-1,i));
+    const r=rows[i],tip=$('#histTip');
+    tip.style.display='block';tip.style.left=Math.min(mx+12,W-140)+'px';tip.style.top=(e.clientY-rect.top-30)+'px';
+    tip.textContent=r[0]+'  收盘 '+fmt(r[1],3);
+    ctx.clearRect(0,0,W,H);
+    // redraw quick
+    ctx.strokeStyle='#e5e7eb';ctx.fillStyle='#6b7280';ctx.textAlign='right';
+    for(let jj=0;jj<=4;jj++){const v=lo+span*jj/4,yy=y(v);ctx.beginPath();ctx.moveTo(pad.l,yy);ctx.lineTo(W-pad.r,yy);ctx.stroke();ctx.fillText(v.toFixed(2),pad.l-6,yy+4)}
+    ctx.beginPath();rows.forEach((rr,k)=>{const px=x(k),py=y(rr[1]);k?ctx.lineTo(px,py):ctx.moveTo(px,py)});ctx.strokeStyle='#0f766e';ctx.lineWidth=1.6;ctx.stroke();
+    ctx.beginPath();ctx.moveTo(x(i),pad.t);ctx.lineTo(x(i),pad.t+chh);ctx.strokeStyle='#94a3b8';ctx.setLineDash([3,3]);ctx.stroke();ctx.setLineDash([]);
+    ctx.fillStyle='#6b7280';ctx.textAlign='center';for(let k=0;k<rows.length;k+=step){ctx.fillText(rows[k][0].slice(5),x(k),H-8)}
+  };
+  cv.onmouseleave=()=>{$('#histTip').style.display='none';drawHistChart()};
 }
 function renderLogs(){
   $('#logTable').innerHTML='<thead><tr><th>时间</th><th>操作</th><th>记录数</th><th>状态</th></tr></thead><tbody>'+
@@ -2382,6 +2535,14 @@ document.addEventListener('click',e=>{
   else if(a==='close-modal')closeModal();
   else if(a==='submit-modal')submitModal();
   else if(a==='export-holdings')exportHoldingsCSV();
+  else if(a==='hist-apply')loadHistory();
+  else if(a==='hist-prev'){state.hist.page=Math.max(1,state.hist.page-1);renderHistTable()}
+  else if(a==='hist-next'){state.hist.page++;renderHistTable()}
+  else if(a==='hist-export'){
+    const h=state.hist;if(!h.rows.length){alert('当前区间无数据');return}
+    const csv='\uFEFF日期,收盘价\n'+h.rows.map(r=>r[0]+','+r[1]).join('\n');
+    download('历史价格_'+h.code+'.csv',csv,'text/csv;charset=utf-8');log('导出历史价格',h.rows.length,'成功');
+  }
   else if(a==='trace')openTrace(Number(t.dataset.id));
   else if(a==='close-drawer')closeDrawer();
   else if(a==='goto-io')setView('io');
@@ -2401,6 +2562,9 @@ document.addEventListener('click',e=>{
   }
 });
 $('#pageSize').addEventListener('change',e=>{state.pageSize=e.target.value==='ALL'?'ALL':parseInt(e.target.value);state.page=1;renderTable()});
+$('#histCode').addEventListener('change',()=>loadHistory());
+$('#histRange').addEventListener('change',e=>{const c=e.target.value==='custom';$('#histCustom').style.display=c?'inline-flex':'none';if(!c)loadHistory()});
+window.addEventListener('resize',()=>{if(state.view==='history')drawHistChart()});
 $('#dive').addEventListener('input',e=>{state.dive=parseFloat(e.target.value);$('#diveV').textContent=state.dive+'%';recompute()});
 $('#search').addEventListener('input',e=>{state.search=e.target.value;state.page=1;renderTable()});
 $('#ratingFilter').addEventListener('change',e=>{state.rating=e.target.value;state.page=1;renderTable()});
@@ -2413,7 +2577,7 @@ drop.addEventListener('click',()=>$('#file').click());
 drop.addEventListener('drop',e=>{const f=e.dataTransfer.files[0];if(f){const rd=new FileReader();rd.onload=ev=>ingest(f.name,ev.target.result);rd.readAsText(f,'utf-8')}});
 
 $('#dataStatus').textContent=state.rows.length+' 条记录 · '+state.meta.capturedAt+'（本地演示）';
-renderStrategies();updateStrategyBar();renderParams();renderLogs();recompute();rebuildRatingFilter();initServer();
+renderStrategies();updateStrategyBar();renderParams();renderLogs();recompute();rebuildRatingFilter();initServer();initHistory();
 $('#scoreStatus').textContent='未重算（当前为集思录波动率口径）';
 })();
 </script>
