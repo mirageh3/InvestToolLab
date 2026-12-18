@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>评分过程与历史价格</title>
+<style>
+:root{--bg:#f4f6f9;--card:#fff;--ink:#1f2937;--muted:#6b7280;--line:#e5e7eb;--brand:#0f766e;--up:#dc2626;--down:#16a34a;--shadow:0 1px 3px rgba(15,23,42,.08)}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--ink);font-size:14px;line-height:1.6}
+.wrap{max-width:1020px;margin:0 auto;padding:22px 26px 70px}
+.topbar{display:flex;align-items:center;gap:12px;margin-bottom:18px;padding-bottom:13px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+h1{font-size:19px;font-weight:700}
+h2{font-size:14px;font-weight:700;margin:22px 0 9px}
+.hint{font-size:12px;color:var(--muted)}
+.spacer{flex:1}
+.btn{border:1px solid var(--line);background:#fff;border-radius:7px;padding:6px 12px;font-size:13px;color:var(--ink);cursor:pointer}
+.btn:hover{border-color:var(--brand);color:var(--brand)}
+.btn.sm{padding:4px 9px;font-size:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;box-shadow:var(--shadow);overflow:hidden;margin-bottom:16px}
+.card>.ch{padding:11px 15px;border-bottom:1px solid var(--line);font-weight:700;font-size:13px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.card>.cb{padding:15px}
+.chain{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:16px}
+.node{background:#f0fdfa;border:1px solid #ccfbf1;border-radius:7px;padding:7px 10px;font-size:11px;font-weight:600;color:var(--brand)}
+.node small{display:block;color:var(--muted);font-weight:400;margin-top:2px}
+.arrow{color:#94a3b8}
+.kv{display:grid;grid-template-columns:1fr 1fr;gap:0;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.kv div{padding:8px 11px;border-bottom:1px solid var(--line);font-size:12px}
+.kv div:nth-child(odd){background:#f8fafc;color:var(--muted)}
+.formula{background:#f8fafc;border-left:3px solid var(--brand);padding:12px 14px;border-radius:0 7px 7px 0;font-family:ui-monospace,Consolas,monospace;font-size:12px;line-height:1.9}
+.formula .hl{color:var(--brand);font-weight:700}
+.ladder{display:inline-block;padding:2px 8px;border-radius:5px;font-size:11px;font-weight:600}
+.l1{background:#fee2e2;color:#b91c1c}.l2{background:#ffedd5;color:#c2410c}.l3{background:#e0f2fe;color:#0369a1}.lx{background:#f1f5f9;color:var(--muted)}
+.rating{display:inline-block;padding:1px 7px;border-radius:4px;background:#eff6ff;color:#1d4ed8;font-size:11px;font-weight:700}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:12px}
+.kpi{background:var(--card);border:1px solid var(--line);border-radius:9px;padding:12px 14px}
+.kpi .lb{font-size:11px;color:var(--muted);margin-bottom:4px}
+.kpi .v{font-size:19px;font-weight:700;letter-spacing:-.4px}
+.kpi .s{font-size:11px;color:var(--muted);margin-top:2px}
+table{width:100%;border-collapse:collapse;font-size:12px}
+th{background:#f8fafc;color:var(--muted);font-weight:600;text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap;position:sticky;top:0}
+td{padding:8px 10px;border-bottom:1px solid #f1f5f9;white-space:nowrap}
+tr:last-child td{border-bottom:none}
+.num{text-align:right;font-variant-numeric:tabular-nums}
+.up{color:var(--up)}.down{color:var(--down)}
+.pager{display:flex;justify-content:flex-end;align-items:center;gap:9px;padding:11px 15px;color:var(--muted);font-size:12px}
+input,select{border:1px solid var(--line);border-radius:6px;padding:5px 8px;font-size:12px;font-family:inherit;outline:none}
+.note{background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:10px 13px;font-size:12px;color:#92400e}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <h1>评分过程与历史价格</h1>
+    <span class="hint" id="subtitle">—</span>
+    <div class="spacer"></div>
+    <button class="btn" onclick="window.close()">关闭窗口</button>
+  </div>
+  <div id="body"><div class="hint">加载中…</div></div>
+</div>
+<script>
+(function(){
+'use strict';
+const $=s=>document.querySelector(s);
+const q=new URLSearchParams(location.search);
+const code=q.get('code');
+const P={wRating:parseFloat(q.get('wr'))||0.7,wVol:parseFloat(q.get('wv'))||0.3,threshold:parseFloat(q.get('th'))||7};
+let R=null,META=null,H={rows:[],stats:{},page:1,pageSize:20};
+
+function p2(n){return String(n).padStart(2,'0')}
+function now(){const d=new Date();return d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate())+' '+p2(d.getHours())+':'+p2(d.getMinutes())+':'+p2(d.getSeconds())}
+function fmt(v,d){if(v===null||v===undefined||v==='')return '—';const n=Number(v);return Number.isFinite(n)?n.toFixed(d===undefined?2:d):String(v)}
+function score(r){return Math.round((r.ratingScore*P.wRating+r.volScore*P.wVol)*100)/100}
+function rules(s){if(s>=8.5)return[1,3,5,'l1','≥8.5'];if(s>=8)return[2,4,6,'l2','≥8'];if(s>=7.5)return[2.5,4.5,6.5,'l3','≥7.5'];return[4,6,8,'lx','≥7']}
+function makeTrace(r){
+  const s=score(r),u=rules(s);
+  return{
+    数据来源:(META&&META.sources||[]).map(x=>x.name+'（'+x.covers+'）').join('；'),
+    采集时间:(META&&META.capturedAt)||r.capturedAt||'—',
+    原始行号:'数据源-jsl 第 '+(r.id+1)+' 行',
+    快照字段:{代码:r.code,转债名称:r.name,评级:r.rating,现价:r.price,正股:r.stockName+'（'+r.stockCode+'）',正股振幅:r.amplitude,评级分:r.ratingScore,振幅分:r.volScore,转股价值:r.convertValue,溢价率:r.premium,剩余规模:r.scale},
+    计算过程:'评级分 '+r.ratingScore+' × '+P.wRating+' + 振幅分 '+r.volScore+' × '+P.wVol+' = '+fmt(s,2),
+    三线价格:{建仓线:fmt(r.price*(1-u[0]/100),3),加仓线:fmt(r.price*(1-u[1]/100),3),观察线:fmt(r.price*(1-u[2]/100),3),回撤比例:u[0]+'% / '+u[1]+'% / '+u[2]+'%'},
+    规则版本:'rating70_vol30_v1',
+    数据指纹:(r.code+'_'+r.ratingScore+'_'+r.volScore+'_'+s).replace(/[^a-zA-Z0-9\u4e00-\u9fa5_]/g,'')
+  };
+}
+function kv(obj){return Object.entries(obj).map(([k,v])=>'<div>'+k+'</div><div>'+(v===null?'—':v)+'</div>').join('')}
+
+function rangeDates(){
+  const r=$('#hRange').value;
+  if(r==='custom')return [$('#hStart').value,$('#hEnd').value];
+  const today=new Date(),st=new Date(today);
+  if(r==='1m')st.setMonth(st.getMonth()-1);else if(r==='3m')st.setMonth(st.getMonth()-3);
+  else if(r==='6m')st.setMonth(st.getMonth()-6);else if(r==='1y')st.setFullYear(st.getFullYear()-1);
+  else if(r==='3y')st.setFullYear(st.getFullYear()-3);else return ['',''];
+  const f=d=>d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate());
+  return [f(st),f(today)];
+}
+async function loadHistory(){
+  if(!R)return;
+  const [s,e]=rangeDates();
+  const url='/api/price/series?code='+encodeURIComponent(R.stockCode)+(s?'&start='+s:'')+(e?'&end='+e:'');
+  try{
+    const j=await (await fetch(url)).json();
+    H={rows:j.rows||[],stats:j.stats||{},page:1,pageSize:H.pageSize};
+    renderStats();renderTable();drawChart();
+    $('#hTitle').textContent=(j.name||R.stockName)+'（'+R.stockCode+'）'+((s||e)?(' · '+s+' 至 '+e):'');
+  }catch(err){$('#hStats').innerHTML='<div class="hint">历史价格加载失败：'+err.message+'</div>'}
+}
+function renderStats(){
+  const s=H.stats;
+  if(!s.points){$('#hStats').innerHTML='<div class="hint">该时间范围内无历史价格数据</div>';return}
+  const k=[['区间起止',s.first_date+' ~ '+s.last_date,'共 '+s.points+' 个交易日'],
+    ['区间最低',fmt(s.min_close,2),s.min_date],['区间最高',fmt(s.max_close,2),s.max_date],
+    ['区间振幅',(s.amplitude*100).toFixed(2)+'%','(最高−最低)/最低'],
+    ['区间涨跌',(s.change*100).toFixed(2)+'%',fmt(s.first_close,2)+' → '+fmt(s.last_close,2)]];
+  $('#hStats').innerHTML=k.map(x=>'<div class="kpi"><div class="lb">'+x[0]+'</div><div class="v">'+x[1]+'</div><div class="s">'+x[2]+'</div></div>').join('');
+}
+function renderTable(){
+  const all=H.rows,pages=Math.max(1,Math.ceil(all.length/H.pageSize));
+  if(H.page>pages)H.page=pages;
+  const slice=all.slice((H.page-1)*H.pageSize,H.page*H.pageSize),idx0=(H.page-1)*H.pageSize;
+  let t='<thead><tr><th>日期</th><th class="num">正股收盘价</th><th class="num">较前日</th></tr></thead><tbody>';
+  slice.forEach((r,i)=>{
+    const prev=all[idx0+i-1],chg=prev?((r[1]-prev[1])/prev[1]*100):null;
+    const cls=chg==null?'':(chg>0?'up':(chg<0?'down':''));
+    t+='<tr><td>'+r[0]+'</td><td class="num">'+fmt(r[1],3)+'</td><td class="num '+cls+'">'+(chg==null?'—':(chg>0?'+':'')+chg.toFixed(2)+'%')+'</td></tr>';
+  });
+  $('#hTable').innerHTML=t+'</tbody>';
+  $('#hPageInfo').textContent='第 '+H.page+' / '+pages+' 页 · 每页 '+H.pageSize+' 条';
+}
+function drawChart(){
+  const cv=$('#hChart'),rows=H.rows,ctx=cv.getContext('2d');
+  if(!rows.length){ctx.clearRect(0,0,cv.width,cv.height);return}
+  const dpr=window.devicePixelRatio||1,W=cv.clientWidth||900,Hh=cv.clientHeight||300;
+  cv.width=W*dpr;cv.height=Hh*dpr;ctx.setTransform(dpr,0,0,dpr,0,0);
+  const pad={l:50,r:12,t:12,b:26},cw=W-pad.l-pad.r,chh=Hh-pad.t-pad.b;
+  const vals=rows.map(r=>r[1]),lo=Math.min(...vals),hi=Math.max(...vals),span=(hi-lo)||1;
+  const x=i=>pad.l+(rows.length===1?cw/2:i/(rows.length-1)*cw),y=v=>pad.t+chh-((v-lo)/span)*chh;
+  const step=Math.max(1,Math.floor(rows.length/6));
+  const paint=hover=>{
+    ctx.clearRect(0,0,W,Hh);
+    ctx.strokeStyle='#e5e7eb';ctx.fillStyle='#6b7280';ctx.font='11px sans-serif';ctx.textAlign='right';
+    for(let i=0;i<=4;i++){const v=lo+span*i/4,yy=y(v);ctx.beginPath();ctx.moveTo(pad.l,yy);ctx.lineTo(W-pad.r,yy);ctx.stroke();ctx.fillText(v.toFixed(2),pad.l-6,yy+4)}
+    ctx.beginPath();rows.forEach((r,i)=>{const px=x(i),py=y(r[1]);i?ctx.lineTo(px,py):ctx.moveTo(px,py)});
+    ctx.strokeStyle='#0f766e';ctx.lineWidth=1.6;ctx.stroke();
+    ctx.lineTo(x(rows.length-1),pad.t+chh);ctx.lineTo(x(0),pad.t+chh);ctx.closePath();
+    const g=ctx.createLinearGradient(0,pad.t,0,pad.t+chh);g.addColorStop(0,'rgba(15,118,110,.25)');g.addColorStop(1,'rgba(15,118,110,.01)');ctx.fillStyle=g;ctx.fill();
+    ctx.fillStyle='#6b7280';ctx.textAlign='center';for(let i=0;i<rows.length;i+=step){ctx.fillText(rows[i][0].slice(5),x(i),Hh-8)}
+    if(hover!=null){ctx.beginPath();ctx.moveTo(x(hover),pad.t);ctx.lineTo(x(hover),pad.t+chh);ctx.strokeStyle='#94a3b8';ctx.setLineDash([3,3]);ctx.stroke();ctx.setLineDash([])}
+  };
+  paint(null);
+  cv.onmousemove=e=>{
+    const rect=cv.getBoundingClientRect(),mx=e.clientX-rect.left;
+    let i=Math.round((mx-pad.l)/cw*(rows.length-1));i=Math.max(0,Math.min(rows.length-1,i));
+    paint(i);const tip=$('#hTip');tip.style.display='block';tip.style.left=Math.min(mx+12,W-150)+'px';tip.style.top=(e.clientY-rect.top-30)+'px';tip.textContent=rows[i][0]+'  正股收盘 '+fmt(rows[i][1],3);
+  };
+  cv.onmouseleave=()=>{$('#hTip').style.display='none';paint(null)};
+}
+
+function render(){
+  const t=makeTrace(R),s=score(R),u=rules(s);
+  $('#subtitle').textContent=R.name+'（'+R.code+'）· 正股 '+R.stockName+'（'+R.stockCode+'）';
+  $('#body').innerHTML=
+   '<div class="chain"><div class="node">集思录导出<small>原始字段快照</small></div><span class="arrow">→</span>'+
+   '<div class="node">本地留档<small>行号 '+(R.id+1)+' · '+t.采集时间+'</small></div><span class="arrow">→</span>'+
+   '<div class="node">评分引擎<small>纯函数可重放</small></div><span class="arrow">→</span>'+
+   '<div class="node">三线计算<small>规则版本 v1</small></div></div>'+
+   '<div class="card"><div class="ch">原始字段快照</div><div class="cb"><div class="kv">'+kv(t.快照字段)+'</div></div></div>'+
+   '<div class="card"><div class="ch">评分计算过程</div><div class="cb"><div class="formula">'+t.计算过程+'<br><span class="hl">综合分 '+fmt(s,2)+'</span> → '+(s>=P.threshold?'达标':'未达标')+'　<span class="ladder '+u[3]+'">'+u[4]+'</span></div></div></div>'+
+   '<div class="card"><div class="ch">三线价格推导</div><div class="cb"><div class="kv">'+kv(t.三线价格)+'</div></div></div>'+
+   '<div class="card"><div class="ch">溯源元数据</div><div class="cb"><div class="kv">'+
+     '<div>数据来源</div><div style="grid-column:1/-1">'+t.数据来源+'</div>'+
+     '<div>规则版本</div><div>'+t.规则版本+'</div><div>数据指纹</div><div>'+t.数据指纹+'</div></div></div></div>'+
+   '<h2>正股历史价格 · <span id="hTitle">—</span></h2>'+
+   '<div class="hint" style="margin-bottom:8px">以下为对应正股的收盘价（非转债价格），来自搜狐行情，用于计算振幅分</div>'+
+   '<div class="card"><div class="cb" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">'+
+     '<select id="hRange"><option value="all">全部</option><option value="1m">近1月</option><option value="3m">近3月</option><option value="6m">近6月</option><option value="1y">近1年</option><option value="3y">近3年</option><option value="custom">自定义</option></select>'+
+     '<span id="hCustom" style="display:none;gap:6px;align-items:center"><input type="date" id="hStart"><span class="hint">至</span><input type="date" id="hEnd"><button class="btn sm" id="hApply">应用</button></span>'+
+     '<div class="spacer"></div><button class="btn sm" id="hExport">导出区间 CSV</button></div></div>'+
+   '<div class="kpis" id="hStats"></div>'+
+   '<div class="card"><div class="ch">收盘价趋势</div><div class="cb" style="position:relative"><canvas id="hChart" style="width:100%;height:300px;display:block"></canvas><div id="hTip" style="display:none;position:absolute;pointer-events:none;background:#1f2937;color:#fff;padding:6px 9px;border-radius:6px;font-size:12px;white-space:nowrap;z-index:5"></div></div></div>'+
+   '<div class="card"><div class="ch">区间明细</div><div style="max-height:360px;overflow:auto"><table id="hTable"></table></div>'+
+   '<div class="pager"><span id="hPageInfo"></span><label class="hint">每页</label><input type="number" id="hPageSize" min="1" max="2000" step="1" value="'+H.pageSize+'" style="width:70px">'+
+   '<button class="btn sm" id="hPrev">上一页</button><button class="btn sm" id="hNext">下一页</button></div></div>'+
+   '<div style="margin-top:8px"><button class="btn" id="expJson">导出该记录 JSON（含完整历史价格）</button></div>';
+
+  $('#hRange').onchange=e=>{const c=e.target.value==='custom';$('#hCustom').style.display=c?'inline-flex':'none';if(!c)loadHistory()};
+  $('#hApply').onclick=()=>loadHistory();
+  $('#hPrev').onclick=()=>{H.page=Math.max(1,H.page-1);renderTable()};
+  $('#hNext').onclick=()=>{H.page++;renderTable()};
+  $('#hPageSize').onchange=e=>{H.pageSize=Math.max(1,parseInt(e.target.value)||20);H.page=1;renderTable()};
+  $('#hExport').onclick=()=>{
+    if(!H.rows.length){alert('当前区间无数据');return}
+    const csv='\uFEFF日期,正股收盘价\n'+H.rows.map(r=>r[0]+','+r[1]).join('\n');
+    const blob=new Blob([csv],{type:'text/csv;charset=utf-8'}),a=document.createElement('a');
+    a.href=URL.createObjectURL(blob);a.download='正股历史价格_'+R.stockCode+'.csv';a.click();
+  };
+  $('#expJson').onclick=async()=>{
+    const j=await (await fetch('/api/price/series?code='+encodeURIComponent(R.stockCode))).json();
+    const obj=makeTrace(R);obj._history={code:j.code,name:j.name,rows:j.rows||[],stats:j.stats||{}};
+    const blob=new Blob([JSON.stringify(obj,null,2)],{type:'application/json;charset=utf-8'}),a=document.createElement('a');
+    a.href=URL.createObjectURL(blob);a.download=R.code+'_溯源与历史价格.json';a.click();
+  };
+  window.addEventListener('resize',drawChart);
+  loadHistory();
+}
+async function init(){
+  if(!code){$('#body').innerHTML='<div class="note">缺少 code 参数，请从主页面「过程」面板点「新标签打开」进入。</div>';return}
+  try{
+    const j=await (await fetch('/api/bonds')).json();
+    R=(j.rows||[]).find(r=>r.code===code);META=j.meta;
+    if(!R){$('#body').innerHTML='<div class="note">未找到标的 '+code+'</div>';return}
+    render();
+  }catch(e){$('#body').innerHTML='<div class="note">加载失败：'+e.message+'</div>'}
+}
+init();
+})();
+</script>
+</body>
+</html>
