@@ -18,9 +18,8 @@ if errorlevel 1 (
   exit /b 1
 )
 
-echo Checking browser runtime for auto login...
-echo Auto-login will use installed Edge or Chrome; downloading Chromium as fallback.
-python -m playwright install chromium
+echo Auto-login uses installed Edge or Chrome; no browser download needed.
+echo If neither is installed, run manually: python -m playwright install chromium
 
 echo.
 echo Server URL: http://127.0.0.1:8765
