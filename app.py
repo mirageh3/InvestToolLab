@@ -10,6 +10,7 @@ import csv
 import io
 import json
 import os
+import random
 import sqlite3
 import subprocess
 import sys
@@ -137,6 +138,15 @@ def init_db():
                                      (json.dumps(cell, ensure_ascii=False), str(cell.get("bond_id"))))
                 except Exception:
                     pass
+        # 旧版本 price_series 用转债代码作 key，迁移为正股代码（展示的是正股收盘价）
+        legacy = [r["code"] for r in conn.execute("SELECT DISTINCT code FROM price_series")]
+        for old in legacy:
+            b = conn.execute("SELECT stock_code FROM bonds WHERE code=?", (old,)).fetchone()
+            if not b or not b["stock_code"] or b["stock_code"] == old:
+                continue
+            new = b["stock_code"]
+            conn.execute("DELETE FROM price_series WHERE code=?", (new,))
+            conn.execute("UPDATE price_series SET code=? WHERE code=?", (new, old))
 
 
 # ---------- 标准化 ----------
@@ -257,6 +267,13 @@ def replace_bonds(rows, captured):
 
 
 SOHU_HIS = "https://q.stock.sohu.com/hisHq"
+SOHU_REFERER = "https://q.stock.sohu.com/"
+SOHU_HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                  "(KHTML, like Gecko) Chrome/124.0 Safari/537.36",
+    "Accept": "*/*",
+    "Referer": SOHU_REFERER,
+}
 
 
 def three_year_range():
@@ -271,17 +288,27 @@ def three_year_range():
 def fetch_sohu_closes(stock_code, start, end):
     """解析搜狐 JSONP：hq 数组每项第 3 个字段为收盘价（与原 VBA fields(2) 一致）。"""
     url = f"{SOHU_HIS}?code=cn_{stock_code}&start={start}&end={end}&stat=1&order=D&period=d&rt=jsonp"
-    r = requests.get(url, headers=HEADERS, timeout=25)
-    r.raise_for_status()
-    text = r.content.decode("gbk", errors="ignore")
-    body = text[text.index("(") + 1:text.rindex(")")]
-    data = json.loads(body)
-    hq = data[0].get("hq", []) if isinstance(data, list) and data else []
-    out = []
-    for row in hq:
-        if len(row) > 2 and row[2] not in (None, "", "-"):
-            out.append((row[0], float(row[2])))
-    return out
+    last_err = None
+    for attempt, delay in enumerate((0, 1, 2)):
+        if delay:
+            time.sleep(delay)
+        try:
+            r = requests.get(url, headers=SOHU_HEADERS, timeout=25)
+            r.raise_for_status()
+            text = r.content.decode("gbk", errors="ignore")
+            body = text[text.index("(") + 1:text.rindex(")")]
+            data = json.loads(body)
+            hq = data[0].get("hq", []) if isinstance(data, list) and data else []
+            out = []
+            for row in hq:
+                if len(row) > 2 and row[2] not in (None, "", "-"):
+                    out.append((row[0], float(row[2])))
+            if out:
+                return out
+            last_err = "接口返回空数据"
+        except Exception as e:
+            last_err = e
+    raise RuntimeError(f"抓取失败（重试 2 次）: {last_err}")
 
 
 def amplitude_of(closes):
@@ -464,10 +491,26 @@ def api_score_refresh():
         targets = targets[:limit]
     start, end = three_year_range()
     captured = now_str()
-    success, failed = 0, []
+    success, failed, cached = 0, [], 0
+    today = datetime.now().strftime("%Y-%m-%d")
     for t in targets:
+        # 当日已抓过且区间一致则跳过网络请求，避免重复刷接口
+        sc = t["stock_code"]
+        with db() as conn:
+            cached_row = conn.execute(
+                "SELECT COUNT(*) c, MIN(captured_at) cap FROM price_series WHERE code=?", (sc,)
+            ).fetchone()
+            has_today = cached_row["c"] > 0 and cached_row["cap"] and cached_row["cap"].startswith(today)
         try:
-            closes = fetch_sohu_closes(t["stock_code"], start, end)
+            if has_today:
+                with db() as conn:
+                    rs = conn.execute(
+                        "SELECT trade_date, close FROM price_series WHERE code=? ORDER BY trade_date", (sc,)
+                    ).fetchall()
+                closes = [(r["trade_date"], r["close"]) for r in rs]
+                cached += 1
+            else:
+                closes = fetch_sohu_closes(t["stock_code"], start, end)
             amp = amplitude_of(closes)
             if amp is None:
                 failed.append(t["code"])
@@ -476,11 +519,13 @@ def api_score_refresh():
             with db() as conn:
                 conn.execute("UPDATE bonds SET amplitude=?, vol_score=? WHERE code=?",
                              (amp, vs, t["code"]))
-                conn.executemany(
-                    "INSERT OR REPLACE INTO price_series(code,trade_date,close,captured_at) VALUES(?,?,?,?)",
-                    [(t["code"], d, c, captured) for d, c in closes])
+                if not has_today:
+                    conn.executemany(
+                        "INSERT OR REPLACE INTO price_series(code,trade_date,close,captured_at) VALUES(?,?,?,?)",
+                        [(sc, d, c, captured) for d, c in closes])
             success += 1
-            time.sleep(0.05)
+            if not has_today:
+                time.sleep(0.2 + random.random() * 0.1)  # 200-300ms 随机延迟
         except Exception:
             failed.append(t["code"])
     with db() as conn:
@@ -490,7 +535,7 @@ def api_score_refresh():
             (captured, start, end, len(targets), success, json.dumps(failed, ensure_ascii=False)))
     return jresp({
         "ok": True, "success": success, "failed": failed, "total": len(targets),
-        "start_date": start, "end_date": end, "captured_at": captured,
+        "cached": cached, "start_date": start, "end_date": end, "captured_at": captured,
         "formula": "振幅 = (区间最高收盘价 - 最低收盘价) / 最低收盘价；分档 0.6/1/2/3/5",
     })
 
@@ -505,13 +550,13 @@ def api_score_status():
 
 @app.route("/api/price/codes")
 def api_price_codes():
-    """列出已有历史收盘价的标的，供前端下拉选择。"""
+    """列出已有历史收盘价的标的（正股代码 + 正股名称），供前端下拉选择。"""
     with db() as conn:
         rs = conn.execute("""
-            SELECT p.code, COALESCE(b.name, p.code) AS name,
+            SELECT p.code, COALESCE(b.stock_name, p.code) AS name,
                    COUNT(*) AS points, MIN(p.trade_date) AS first_date,
                    MAX(p.trade_date) AS last_date
-            FROM price_series p LEFT JOIN bonds b ON b.code = p.code
+            FROM price_series p LEFT JOIN bonds b ON b.stock_code = p.code
             GROUP BY p.code ORDER BY p.code
         """).fetchall()
     return jresp({"rows": [dict(r) for r in rs]})
@@ -536,7 +581,7 @@ def api_price_series():
     sql += " ORDER BY trade_date"
     with db() as conn:
         rs = conn.execute(sql, args).fetchall()
-        name_row = conn.execute("SELECT name FROM bonds WHERE code=?", (code,)).fetchone()
+        name_row = conn.execute("SELECT stock_name FROM bonds WHERE stock_code=? LIMIT 1", (code,)).fetchone()
     rows = [[r["trade_date"], r["close"]] for r in rs]
     stats = {}
     if rows:
@@ -553,7 +598,7 @@ def api_price_series():
             "amplitude": (hi - lo) / lo if lo else 0,
             "change": (rows[-1][1] - rows[0][1]) / rows[0][1] if rows[0][1] else 0,
         }
-    return jresp({"code": code, "name": name_row["name"] if name_row else code,
+    return jresp({"code": code, "name": (name_row["stock_name"] if name_row and name_row["stock_name"] else code),
                   "rows": rows, "stats": stats})
 
 
