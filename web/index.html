@@ -2280,8 +2280,15 @@ async function initServer(){
     if(useServerData(pb))log('载入服务端数据',state.rows.length,'成功');
   }catch(e){
     $('#dsStatus').textContent='后端未连接 · 当前为本地演示数据';
-    $('#dsDetail').textContent='请运行 一键运行.bat 后刷新页面';
+    $('#dsDetail').textContent='请运行 run.bat 后刷新页面';
   }
+  // 支持 ?trace=<id>&view=xxx 直接打开溯源面板（新标签打开用）
+  try{
+    const q=new URLSearchParams(location.search);
+    const tid=q.get('trace'),v=q.get('view');
+    if(v)setView(v);
+    if(tid&&state.rows.some(r=>String(r.id)===String(tid)))openTrace(Number(tid));
+  }catch(e){}
 }
 async function fetchRemote(){
   $('#dsStatus').textContent='采集中，请稍候…';
@@ -2398,30 +2405,23 @@ function openTrace(id){
    '<div style="position:relative"><canvas id="traceHistChart" style="width:100%;height:260px;display:block"></canvas>'+
    '<div id="traceHistTip" style="display:none;position:absolute;pointer-events:none;background:#1f2937;color:#fff;padding:6px 9px;border-radius:6px;font-size:12px;white-space:nowrap;z-index:5"></div></div>'+
    '<div style="max-height:260px;overflow:auto;margin-top:10px"><table id="traceHistTable"></table></div>'+
-   '<div class="pager"><span id="traceHistPageInfo"></span><button class="btn sm" data-action="trace-hist-prev">上一页</button><button class="btn sm" data-action="trace-hist-next">下一页</button></div>'+
+   '<div class="pager"><span id="traceHistPageInfo"></span>'+
+   '<label class="hint">每页</label><input type="number" id="tracePageSize" min="1" max="2000" step="1" value="'+state.traceHist.pageSize+'" style="width:70px">'+
+   '<button class="btn sm" data-action="trace-hist-prev">上一页</button><button class="btn sm" data-action="trace-hist-next">下一页</button></div>'+
    '<div style="margin-top:18px"><button class="btn primary" data-action="trace-export">导出该条记录 JSON</button></div>';
   $('#drawer').classList.add('open');$('#mask').classList.add('open');
   $('#traceRange').addEventListener('change',e=>{
     const c=e.target.value==='custom';$('#traceCustom').style.display=c?'inline-flex':'none';if(!c)loadTraceHistory(r.stockCode);
   });
+  $('#tracePageSize').addEventListener('change',e=>{
+    state.traceHist.pageSize=Math.max(1,parseInt(e.target.value)||20);state.traceHist.page=1;renderTraceHistTable();
+  });
   loadTraceHistory(r.stockCode);
 }
 function openTraceNewTab(){
   const r=state.selected;if(!r)return;
-  const t=makeTrace(r),snap=Object.entries(t.快照字段).map(([k,v])=>'<tr><th>'+k+'</th><td>'+(v===null?'—':v)+'</td></tr>').join('');
-  const tri=Object.entries(t.三线价格).map(([k,v])=>'<tr><th>'+k+'</th><td>'+v+'</td></tr>').join('');
-  const css='body{font-family:-apple-system,"Microsoft YaHei",sans-serif;max-width:860px;margin:32px auto;padding:0 20px;color:#1f2937;line-height:1.6}h1{font-size:20px}h2{font-size:15px;margin-top:26px}table{border-collapse:collapse;width:100%;font-size:13px}th,td{border:1px solid #e5e7eb;padding:7px 10px;text-align:left}th{background:#f8fafc;width:140px}code{background:#f1f5f9;padding:2px 6px;border-radius:4px}';
-  const html='<!DOCTYPE html><html><head><meta charset="UTF-8"><title>评分过程 - '+r.code+'</title><style>'+css+'</style></head><body>'+
-    '<h1>'+r.name+'（'+r.code+'）· 评分过程与数据溯源</h1>'+
-    '<h2>原始字段快照</h2><table>'+snap+'</table>'+
-    '<h2>评分计算过程</h2><p><code>'+t.计算过程+'</code></p><p>综合分 <b>'+fmt(score(r),2)+'</b> → '+(score(r)>=state.params.threshold?'达标':'未达标')+'</p>'+
-    '<h2>三线价格推导</h2><table>'+tri+'</table>'+
-    '<h2>溯源元数据</h2><table><tr><th>数据来源</th><td>'+t.数据来源+'</td></tr><tr><th>采集时间</th><td>'+t.采集时间+'</td></tr>'+
-    '<tr><th>规则版本</th><td>'+t.规则版本+'</td></tr><tr><th>数据指纹</th><td>'+t.数据指纹+'</td></tr></table>'+
-    '<h2>正股历史价格</h2><p>对应正股：<b>'+r.stockName+'（'+r.stockCode+'）</b>。完整趋势图与明细请在 drawer 中查看，或导出区间 CSV。</p>'+
-    '</body></html>';
-  const blob=new Blob([html],{type:'text/html;charset=utf-8'});
-  const url=URL.createObjectURL(blob);window.open(url,'_blank');setTimeout(()=>URL.revokeObjectURL(url),60000);
+  const url=location.pathname+'?trace='+encodeURIComponent(r.id)+'&view=scoring';
+  window.open(url,'_blank');
 }
 function closeDrawer(){$('#drawer').classList.remove('open');$('#mask').classList.remove('open')}
 function download(name,text,type){
@@ -2438,11 +2438,25 @@ function toCSV(rows,withTrace){
     lines.push(keys.map(k=>r[k]).concat(withTrace?[t.数据来源,t.采集时间,t.原始行号,t.计算过程,t.规则版本,t.数据指纹]:[]).map(csvEscape).join(','))});
   return '\uFEFF'+lines.join('\r\n');
 }
-function exportJSON(){
-  const payload={meta:Object.assign({},state.meta,{exportedAt:now(),params:Object.assign({},state.params)}),
-    rows:state.rows.map(r=>{const t=makeTrace(r),o={};Object.keys(r).forEach(k=>{if(!k.startsWith('_'))o[k]=r[k]});o._trace=t;return o}),
-    positions:state.positions};
-  download('可转债策略数据_含溯源.json',JSON.stringify(payload,null,2),'application/json;charset=utf-8');log('导出 JSON（含溯源）',state.rows.length,'成功');
+async function fetchHistoryFor(code){
+  try{
+    const j=await (await fetch('/api/price/series?code='+encodeURIComponent(code))).json();
+    return {code:j.code,name:j.name,rows:j.rows||[],stats:j.stats||{}};
+  }catch(e){return {code:code,rows:[],stats:{},error:String(e)}}
+}
+async function exportJSON(){
+  $('#dataStatus').textContent='正在打包历史价格，请稍候…';
+  const rows=[];
+  for(const r of state.rows){
+    const o={};Object.keys(r).forEach(k=>{if(!k.startsWith('_'))o[k]=r[k]});
+    o._trace=makeTrace(r);
+    o._history=await fetchHistoryFor(r.stockCode);
+    rows.push(o);
+  }
+  const payload={meta:Object.assign({},state.meta,{exportedAt:now(),params:Object.assign({},state.params)}),rows:rows,positions:state.positions};
+  download('可转债策略数据_含溯源与历史价格.json',JSON.stringify(payload,null,2),'application/json;charset=utf-8');
+  $('#dataStatus').textContent=state.rows.length+' 条记录 · '+state.meta.capturedAt+'（服务端）';
+  log('导出 JSON（含溯源+历史价格）',state.rows.length,'成功');
 }
 function parseCSV(text){
   const lines=text.replace(/^\uFEFF/,'').split(/\r?\n/).filter(Boolean);
@@ -2516,7 +2530,14 @@ document.addEventListener('click',e=>{
   else if(a==='export-json')exportJSON();
   else if(a==='export-config'){download('策略配置.json',JSON.stringify({strategy:state.strategy,params:state.params,exportedAt:now()},null,2),'application/json;charset=utf-8');log('导出策略配置',1,'成功')}
   else if(a==='export-picks'){download('三线候选清单.csv',toCSV(picked().slice(0,state.params.maxPick),true),'text/csv;charset=utf-8');log('导出三线候选清单',Math.min(picked().length,state.params.maxPick),'成功')}
-  else if(a==='trace-export'&&state.selected){download(state.selected.code+'_溯源.json',JSON.stringify(makeTrace(state.selected),null,2),'application/json;charset=utf-8');log('导出单条溯源记录',1,'成功')}
+  else if(a==='trace-export'&&state.selected){
+    (async()=>{
+      const r=state.selected,obj=makeTrace(r);
+      obj._history=await fetchHistoryFor(r.stockCode);
+      download(r.code+'_溯源与历史价格.json',JSON.stringify(obj,null,2),'application/json;charset=utf-8');
+      log('导出单条溯源记录（含历史价格）',1,'成功');
+    })();
+  }
   else if(a==='new-strategy'){
     const nm=prompt('新策略名称（演示插件注册）：','新策略');
     if(nm&&nm.trim()){const id='s'+Date.now();state.strategies.push({id:id,name:nm.trim(),desc:'待接入评分规则',enabled:false,ic:'新'});renderStrategies();log('注册策略插件',1,'成功 · '+nm.trim())}
