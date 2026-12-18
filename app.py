@@ -11,6 +11,7 @@ import io
 import json
 import os
 import random
+import re
 import sqlite3
 import subprocess
 import sys
@@ -87,6 +88,7 @@ FIELDS = [
     "redeem_trigger", "convert_ratio", "fund_holding", "maturity", "remain_year",
     "scale", "volume", "turnover", "ytm", "put_ytm", "last_time", "rating_score",
     "vol_score", "member_fields", "source", "captured_at", "raw_cell",
+    "ytm_after_tax", "ytm_tax_at",
 ]
 
 
@@ -124,9 +126,18 @@ def init_db():
             id INTEGER PRIMARY KEY AUTOINCREMENT, captured_at TEXT, start_date TEXT,
             end_date TEXT, code_count INTEGER, success_count INTEGER, raw_note TEXT
         )""")
+        conn.execute("""
+        CREATE TABLE IF NOT EXISTS fetch_errors (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, captured_at TEXT, task TEXT,
+            code TEXT, name TEXT, error TEXT, detail TEXT
+        )""")
         cols = [r["name"] for r in conn.execute("PRAGMA table_info(bonds)")]
         if "raw_cell" not in cols:
             conn.execute("ALTER TABLE bonds ADD COLUMN raw_cell TEXT")
+        if "ytm_after_tax" not in cols:
+            conn.execute("ALTER TABLE bonds ADD COLUMN ytm_after_tax REAL")
+        if "ytm_tax_at" not in cols:
+            conn.execute("ALTER TABLE bonds ADD COLUMN ytm_tax_at TEXT")
         empty = conn.execute("SELECT COUNT(*) c FROM bonds WHERE raw_cell IS NULL OR raw_cell=''").fetchone()["c"]
         if empty:
             snap = conn.execute("SELECT raw_classic FROM snapshots ORDER BY id DESC LIMIT 1").fetchone()
@@ -226,6 +237,8 @@ def normalize(cell, idx, captured):
         "source": "jisilu",
         "captured_at": captured,
         "raw_cell": json.dumps(cell, ensure_ascii=False),
+        "ytm_after_tax": None,
+        "ytm_tax_at": None,
     }
 
 
@@ -311,12 +324,74 @@ def fetch_sohu_closes(stock_code, start, end):
     raise RuntimeError(f"抓取失败（重试 2 次）: {last_err}")
 
 
-def amplitude_of(closes):
-    vals = [c for _, c in closes if c and c > 0]
-    if len(vals) < 2:
+def log_fetch_error(task, code, name, error, detail=""):
+    with db() as conn:
+        conn.execute(
+            "INSERT INTO fetch_errors(captured_at,task,code,name,error,detail) VALUES(?,?,?,?,?,?)",
+            (now_str(), task, code or "", name or "", str(error)[:500], str(detail)[:2000]),
+        )
+
+
+JSL_DETAIL = "https://www.jisilu.cn/data/convert_bond_detail/"
+
+
+def fetch_ytm_after_tax(code, cookie):
+    """从集思录详情页抓取到期税后收益（百分比字符串），必须登录 cookie，失败抛错。"""
+    if not cookie:
+        raise RuntimeError("未配置登录 Cookie，无法抓取详情页的到期税后收益")
+    headers = dict(HEADERS)
+    headers["Cookie"] = cookie
+    url = JSL_DETAIL + code
+    r = requests.get(url, headers=headers, timeout=25, allow_redirects=False)
+    if r.status_code in (301, 302, 303):
+        raise RuntimeError(f"Cookie 失效（HTTP {r.status_code} 跳转登录页）")
+    r.raise_for_status()
+    html = r.text
+    if "到期税后收益" not in html:
+        raise RuntimeError("页面未找到「到期税后收益」，Cookie 可能失效或页面结构变化")
+    # 提取「到期税后收益」与「换手率」标记之间的第一个百分比数字（与原 VBA 一致）
+    s = html.find("到期税后收益")
+    e = html.find("换手率", s)
+    segment = html[s:e if e > s else s + 500]
+    m = re.search(r"(-?\d+(?:\.\d+)?%)", segment)
+    if not m:
+        raise RuntimeError("已从页面定位字段，但未解析到百分比数值")
+    return m.group(1)
+
+
+def parse_pct(s):
+    if s is None or s == "" or s == "buy":
         return None
-    lo, hi = min(vals), max(vals)
-    return (hi - lo) / lo
+    if isinstance(s, (int, float)):
+        return float(s)
+    t = str(s).strip().replace("%", "")
+    try:
+        return float(t) / 100.0
+    except ValueError:
+        return None
+
+
+def three_lines(price, ytm_tax, score_value, years):
+    """三线目标价（复利公式B）：现价 × ((1+J)/(1+r))^n。返回 (建仓,加仓,观察,目标收益率三档,说明)。"""
+    j = ytm_tax
+    if j is None or price is None or price <= 0:
+        return None, None, None, None, "缺少到期税后收益或现价，无法计算三线"
+    if j <= 0:
+        return None, None, None, None, "到期税后收益≤0，不生成三线"
+    if score_value >= 8.5:
+        rates = (0.01, 0.03, 0.05)
+    elif score_value >= 8:
+        rates = (0.02, 0.04, 0.06)
+    elif score_value >= 7.5:
+        rates = (0.025, 0.045, 0.065)
+    elif score_value >= 7:
+        rates = (0.04, 0.06, 0.08)
+    else:
+        return None, None, None, None, "综合分未达到 7 分档"
+    n = years if (years is not None and years > 0) else 1.0
+    base = (1 + j)
+    vals = tuple(price * ((base / (1 + r)) ** n) for r in rates)
+    return vals[0], vals[1], vals[2], rates, f"复利：现价×((1+{j:.4f})/(1+r))^{n:.2f}年"
 
 
 FRONT_MAP = {
@@ -326,6 +401,7 @@ FRONT_MAP = {
     "cb_vol": "cbVol", "put_trigger": "putTrigger", "redeem_trigger": "redeemTrigger",
     "convert_ratio": "convertRatio", "fund_holding": "fundHolding", "remain_year": "remainYear",
     "put_ytm": "putYtm", "rating_score": "ratingScore", "vol_score": "volScore",
+    "ytm_after_tax": "ytmAfterTax", "ytm_tax_at": "ytmTaxAt",
 }
 
 
@@ -355,8 +431,9 @@ def bonds_payload():
             "sources": [
                 {"name": "集思录经典版 cb_list_new", "covers": "名称/评级/到期/规模等 63 字段", "sheet": "data/cbnew/cb_list_new"},
                 {"name": "集思录新版 webapi/cb/list", "covers": "实时行情交叉校验", "sheet": "webapi/cb/list"},
+                {"name": "集思录详情页 convert_bond_detail", "covers": "到期税后收益（登录 Cookie，必须税后）", "sheet": "ytm_after_tax"},
             ],
-            "formula": "综合分 = 评级分 × 0.7 + 振幅分 × 0.3（评级分/振幅分按原 VBA 分档规则计算）",
+            "formula": "综合分 = 评级分 × 0.7 + 振幅分 × 0.3；三线目标价 = 现价 × ((1+到期税后收益)/(1+目标收益率))^剩余年限",
             "note": "百分数已统一折算为小数口径；会员字段未登录时为 null",
         },
         "rows": rows,
@@ -479,6 +556,53 @@ def api_snapshots():
         rs = conn.execute(
             "SELECT id,captured_at,source,record_count,cookie_on,length(raw_classic) AS raw_size "
             "FROM snapshots ORDER BY id DESC LIMIT 30"
+        ).fetchall()
+    return jresp({"rows": [dict(r) for r in rs]})
+
+
+@app.route("/api/ytm/refresh", methods=["POST"])
+def api_ytm_refresh():
+    """抓取全部转债的到期税后收益（集思录详情页，必须登录 Cookie）。"""
+    body = request.get_json(silent=True) or {}
+    only_missing = bool(body.get("only_missing", True))
+    limit = int(body.get("limit", 0) or 0)
+    cookie = load_config().get("cookie", "").strip()
+    if not cookie:
+        return jresp({"ok": False, "error": "未配置登录 Cookie。请先在「全部可转债」页自动登录或手动配置 Cookie。"}, 400)
+    with db() as conn:
+        if only_missing:
+            targets = [dict(x) for x in conn.execute(
+                "SELECT code,name FROM bonds WHERE ytm_after_tax IS NULL ORDER BY code")]
+        else:
+            targets = [dict(x) for x in conn.execute("SELECT code,name FROM bonds ORDER BY code")]
+    if limit > 0:
+        targets = targets[:limit]
+    success, failed = 0, []
+    for i, t in enumerate(targets):
+        try:
+            raw = fetch_ytm_after_tax(t["code"], cookie)
+            val = parse_pct(raw)
+            if val is None:
+                raise RuntimeError(f"百分比解析失败: {raw}")
+            with db() as conn:
+                conn.execute("UPDATE bonds SET ytm_after_tax=?, ytm_tax_at=? WHERE code=?",
+                             (val, now_str(), t["code"]))
+            success += 1
+        except Exception as e:
+            failed.append(t["code"])
+            log_fetch_error("ytm_after_tax", t["code"], t["name"], e, JSL_DETAIL + t["code"])
+        if i < len(targets) - 1:
+            time.sleep(0.8 + random.random() * 1.2)  # 0.8-2.0s 随机延时
+    return jresp({"ok": True, "success": success, "failed": failed,
+                  "total": len(targets), "captured_at": now_str(),
+                  "message": "税后收益抓取完成；失败明细见「抓取错误日志」"})
+
+
+@app.route("/api/errors")
+def api_errors():
+    with db() as conn:
+        rs = conn.execute(
+            "SELECT id,captured_at,task,code,name,error,detail FROM fetch_errors ORDER BY id DESC LIMIT 500"
         ).fetchall()
     return jresp({"rows": [dict(r) for r in rs]})
 

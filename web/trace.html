@@ -72,15 +72,20 @@ function now(){const d=new Date();return d.getFullYear()+'-'+p2(d.getMonth()+1)+
 function fmt(v,d){if(v===null||v===undefined||v==='')return '—';const n=Number(v);return Number.isFinite(n)?n.toFixed(d===undefined?2:d):String(v)}
 function score(r){return Math.round((r.ratingScore*P.wRating+r.volScore*P.wVol)*100)/100}
 function rules(s){if(s>=8.5)return[1,3,5,'l1','≥8.5'];if(s>=8)return[2,4,6,'l2','≥8'];if(s>=7.5)return[2.5,4.5,6.5,'l3','≥7.5'];return[4,6,8,'lx','≥7']}
+function threeLines(r){
+  const u=rules(score(r)),j=r.ytmAfterTax,n=(r.remainYear&&r.remainYear>0)?r.remainYear:1;
+  const px=p=>(j!=null&&j>0)?r.price*Math.pow((1+j)/(1+p/100),n):null;
+  return {prices:[px(u[0]),px(u[1]),px(u[2])],rates:u,j:j,years:n};
+}
 function makeTrace(r){
-  const s=score(r),u=rules(s);
+  const s=score(r),u=rules(s),tl=threeLines(r);
   return{
     数据来源:(META&&META.sources||[]).map(x=>x.name+'（'+x.covers+'）').join('；'),
     采集时间:(META&&META.capturedAt)||r.capturedAt||'—',
     原始行号:'数据源-jsl 第 '+(r.id+1)+' 行',
-    快照字段:{代码:r.code,转债名称:r.name,评级:r.rating,现价:r.price,正股:r.stockName+'（'+r.stockCode+'）',正股振幅:r.amplitude,评级分:r.ratingScore,振幅分:r.volScore,转股价值:r.convertValue,溢价率:r.premium,剩余规模:r.scale},
+    快照字段:{代码:r.code,转债名称:r.name,评级:r.rating,现价:r.price,正股:r.stockName+'（'+r.stockCode+'）',正股振幅:r.amplitude,评级分:r.ratingScore,振幅分:r.volScore,到期税后收益:r.ytmAfterTax!=null?(r.ytmAfterTax*100).toFixed(2)+'%':'未抓取',剩余年限:r.remainYear,转股价值:r.convertValue,溢价率:r.premium,剩余规模:r.scale},
     计算过程:'评级分 '+r.ratingScore+' × '+P.wRating+' + 振幅分 '+r.volScore+' × '+P.wVol+' = '+fmt(s,2),
-    三线价格:{建仓线:fmt(r.price*(1-u[0]/100),3),加仓线:fmt(r.price*(1-u[1]/100),3),观察线:fmt(r.price*(1-u[2]/100),3),回撤比例:u[0]+'% / '+u[1]+'% / '+u[2]+'%'},
+    三线价格:{建仓线:tl.prices[0]!=null?fmt(tl.prices[0],3):'—',加仓线:tl.prices[1]!=null?fmt(tl.prices[1],3):'—',观察线:tl.prices[2]!=null?fmt(tl.prices[2],3):'—',目标税后收益率:u[0]+'% / '+u[1]+'% / '+u[2]+'%',计算式:'现价×((1+税后收益)/(1+r))^'+fmt(tl.years,2)+'年'},
     规则版本:'rating70_vol30_v1',
     数据指纹:(r.code+'_'+r.ratingScore+'_'+r.volScore+'_'+s).replace(/[^a-zA-Z0-9\u4e00-\u9fa5_]/g,'')
   };
@@ -160,7 +165,7 @@ function drawChart(){
 }
 
 function render(){
-  const t=makeTrace(R),s=score(R),u=rules(s);
+  const t=makeTrace(R),s=score(R),u=rules(s),tl=threeLines(R);
   $('#subtitle').textContent=R.name+'（'+R.code+'）· 正股 '+R.stockName+'（'+R.stockCode+'）';
   $('#body').innerHTML=
    '<div class="chain"><div class="node">集思录导出<small>原始字段快照</small></div><span class="arrow">→</span>'+
