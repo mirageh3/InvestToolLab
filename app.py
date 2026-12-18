@@ -369,6 +369,11 @@ def index():
     return send_from_directory(WEB_DIR, "index.html")
 
 
+@app.route("/trace.html")
+def trace_page():
+    return send_from_directory(WEB_DIR, "trace.html")
+
+
 @app.route("/web/<path:name>")
 def web_file(name):
     return send_from_directory(WEB_DIR, name)

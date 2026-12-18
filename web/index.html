@@ -2420,7 +2420,7 @@ function openTrace(id){
 }
 function openTraceNewTab(){
   const r=state.selected;if(!r)return;
-  const url='trace.html?code='+encodeURIComponent(r.code)+
+  const url='/trace.html?code='+encodeURIComponent(r.code)+
     '&wr='+state.params.wRating+'&wv='+state.params.wVol+'&th='+state.params.threshold;
   window.open(url,'_blank');
 }
