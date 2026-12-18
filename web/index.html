@@ -284,9 +284,9 @@ code{background:#f1f5f9;padding:1px 5px;border-radius:4px;font-size:12px;color:#
   </div>
   <div class="card">
     <div class="ch">到期税后收益 <span class="badge" id="ytmStatus">—</span>
-      <button class="btn sm primary" style="margin-left:auto" data-action="ytm-refresh">抓取税后收益（集思录详情页）</button>
+      <button class="btn sm primary" style="margin-left:auto" data-action="ytm-refresh">抓取税后收益（仅评分≥7）</button>
     </div>
-    <div class="cb hint">目标价 = 现价 × ((1 + 当前到期税后收益) ÷ (1 + 目标收益率)) ^ 剩余年限。税后收益必须登录集思录详情页抓取，未抓取到的标的不显示三线价格，不使用税前收益替代。</div>
+    <div class="cb hint">目标价 = 现价 × ((1 + 当前到期税后收益) ÷ (1 + 目标收益率)) ^ 剩余年限。仅抓取<b>评分≥7</b>的标的（低评分无需三线计算，可大幅减少请求）。税后收益必须登录集思录详情页抓取，未抓取到的标的不显示三线价格，不使用税前收益替代。</div>
   </div>
   <div class="card">
     <div class="ch">三线价格明细 <span class="badge" id="lineCount"></span></div>
@@ -2155,20 +2155,23 @@ async function renderErrors(){
   }catch(e){$('#errTable').innerHTML='<tbody><tr><td class="hint">加载失败：'+e.message+'</td></tr></tbody>'}
 }
 function renderYtmStatus(){
-  const ok=state.rows.filter(r=>r.ytmAfterTax!=null).length;
-  const el=$('#ytmStatus');if(el)el.textContent='已获取 '+ok+' / '+state.rows.length+' 只 · 仅税后收益';
+  // 仅统计评分≥7的标的（综合分 = 评级分×0.7 + 振幅分×0.3）
+  const scored=state.rows.filter(r=>((Number(r.ratingScore)||0)*0.7+(Number(r.volScore)||0)*0.3)>=7);
+  const ok=scored.filter(r=>r.ytmAfterTax!=null).length;
+  const el=$('#ytmStatus');if(el)el.textContent='评分≥7：已获取 '+ok+' / '+scored.length+' 只';
 }
 async function refreshYtm(){
   const btn=$('[data-action="ytm-refresh"]');if(btn)btn.textContent='抓取中，请稍候…';
   try{
-    const r=await fetch('/api/ytm/refresh',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({only_missing:true})});
+    const r=await fetch('/api/ytm/refresh',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({only_missing:true,min_score:7})});
     const j=await r.json();
     if(!j.ok){alert('抓取失败：'+j.error);return}
     const pb=await (await fetch('/api/bonds')).json();useServerData(pb);
-    log('抓取到期税后收益',j.success,'成功'+(j.failed.length?' · 失败 '+j.failed.length:''));
-    alert('税后收益抓取完成：成功 '+j.success+' 只，失败 '+j.failed.length+' 只。失败明细见「导入/导出」页的抓取错误日志。');
+    log('抓取到期税后收益（评分≥7）',j.success,'成功'+(j.failed.length?' · 失败 '+j.failed.length:''));
+    const skipN=(j.skipped||[]).length;
+    alert('税后收益抓取完成：成功 '+j.success+' 只'+(skipN?'，无数据跳过 '+skipN+' 只':'')+'，失败 '+j.failed.length+' 只。\n失败明细见「导入/导出」页的抓取错误日志。');
   }catch(e){alert('请求失败：'+e.message)}
-  finally{if(btn)btn.textContent='抓取税后收益（集思录详情页）';renderYtmStatus()}
+  finally{if(btn)btn.textContent='抓取税后收益（仅评分≥7）';renderYtmStatus()}
 }
 function renderLogs(){
   $('#logTable').innerHTML='<thead><tr><th>时间</th><th>操作</th><th>记录数</th><th>状态</th></tr></thead><tbody>'+

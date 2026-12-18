@@ -335,6 +335,10 @@ def log_fetch_error(task, code, name, error, detail=""):
 JSL_DETAIL = "https://www.jisilu.cn/data/convert_bond_detail/"
 
 
+class NoYtmData(Exception):
+    """详情页存在该字段但无数值（显示 -），属正常无数据，如已强赎/临近到期。"""
+
+
 def fetch_ytm_after_tax(code, cookie):
     """从集思录详情页抓取到期税后收益（百分比字符串），必须登录 cookie，失败抛错。"""
     if not cookie:
@@ -344,18 +348,33 @@ def fetch_ytm_after_tax(code, cookie):
     url = JSL_DETAIL + code
     r = requests.get(url, headers=headers, timeout=25, allow_redirects=False)
     if r.status_code in (301, 302, 303):
-        raise RuntimeError(f"Cookie 失效（HTTP {r.status_code} 跳转登录页）")
-    r.raise_for_status()
-    html = r.text
+        raise RuntimeError(f"Cookie 失效（HTTP {r.status_code} 跳转登录页，Location={r.headers.get('Location', '')[:120]}）")
+    if r.status_code != 200:
+        raise RuntimeError(f"HTTP {r.status_code}（非 200）")
+    # 详情页为 UTF-8 编码，按 UTF-8 解码
+    raw = r.content
+    html = raw.decode("utf-8", errors="ignore")
     if "到期税后收益" not in html:
-        raise RuntimeError("页面未找到「到期税后收益」，Cookie 可能失效或页面结构变化")
+        # 诊断：抓取页面标题与是否登录页，便于分析
+        title_m = re.search(r"<title[^>]*>(.*?)</title>", html, re.I | re.S)
+        title = re.sub(r"\s+", " ", title_m.group(1)).strip()[:80] if title_m else ""
+        is_login = ("登录" in html and "用户名" in html) or "account/login" in html
+        raise RuntimeError(
+            f"页面未找到「到期税后收益」（HTML {len(raw)} 字节，标题={title or '无'}，"
+            f"疑似登录页={is_login}，Cookie 可能失效或该标的无此字段）"
+        )
     # 提取「到期税后收益」与「换手率」标记之间的第一个百分比数字（与原 VBA 一致）
     s = html.find("到期税后收益")
     e = html.find("换手率", s)
     segment = html[s:e if e > s else s + 500]
+    segment_text = re.sub(r"<[^>]+>", " ", segment)
+    segment_text = re.sub(r"\s+", " ", segment_text).strip()[:120]
     m = re.search(r"(-?\d+(?:\.\d+)?%)", segment)
     if not m:
-        raise RuntimeError("已从页面定位字段，但未解析到百分比数值")
+        # 字段后为 "-"（如已强赎/临近到期），属正常无数据，不算抓取失败
+        if re.search(r"到期税后收益\s*[-—–－]", segment_text) or segment_text.strip().endswith("-"):
+            raise NoYtmData("该标的详情页「到期税后收益」为空（显示 -），无税后收益数据")
+        raise RuntimeError(f"已定位字段但未解析到百分比，字段片段={segment_text}")
     return m.group(1)
 
 
@@ -572,22 +591,33 @@ def api_snapshots():
 
 @app.route("/api/ytm/refresh", methods=["POST"])
 def api_ytm_refresh():
-    """抓取全部转债的到期税后收益（集思录详情页，必须登录 Cookie）。"""
+    """抓取【评分≥7】转债的到期税后收益（集思录详情页，必须登录 Cookie）。
+
+    评分 = 评级分×0.7 + 振幅分×0.3（阈值见 min_score，默认 7）。
+    仅抓高评分标的，可大幅减少请求数与超时概率。
+    """
     body = request.get_json(silent=True) or {}
     only_missing = bool(body.get("only_missing", True))
     limit = int(body.get("limit", 0) or 0)
+    min_score = float(body.get("min_score", 7) or 7)
     cookie = load_config().get("cookie", "").strip()
     if not cookie:
         return jresp({"ok": False, "error": "未配置登录 Cookie。请先在「全部可转债」页自动登录或手动配置 Cookie。"}, 400)
     with db() as conn:
+        # 综合分 = 评级分×0.7 + 振幅分×0.3，仅保留评分≥阈值的标的
+        where = ["(COALESCE(rating_score,0)*0.7 + COALESCE(vol_score,0)*0.3) >= ?"]
+        args = [min_score]
         if only_missing:
-            targets = [dict(x) for x in conn.execute(
-                "SELECT code,name FROM bonds WHERE ytm_after_tax IS NULL ORDER BY code")]
-        else:
-            targets = [dict(x) for x in conn.execute("SELECT code,name FROM bonds ORDER BY code")]
+            where.append("ytm_after_tax IS NULL")
+        sql = "SELECT code,name,rating_score,vol_score FROM bonds WHERE " + " AND ".join(where) + " ORDER BY (COALESCE(rating_score,0)*0.7 + COALESCE(vol_score,0)*0.3) DESC, code"
+        targets = [dict(x) for x in conn.execute(sql, args).fetchall()]
+        # 评分≥7的标的总数（用于状态展示，不受 only_missing 影响）
+        total_scored = conn.execute(
+            "SELECT COUNT(*) AS c FROM bonds WHERE (COALESCE(rating_score,0)*0.7 + COALESCE(vol_score,0)*0.3) >= ?",
+            (min_score,)).fetchone()["c"]
     if limit > 0:
         targets = targets[:limit]
-    success, failed = 0, []
+    success, failed, skipped = 0, [], []
     for i, t in enumerate(targets):
         try:
             raw = fetch_ytm_after_tax(t["code"], cookie)
@@ -598,14 +628,18 @@ def api_ytm_refresh():
                 conn.execute("UPDATE bonds SET ytm_after_tax=?, ytm_tax_at=? WHERE code=?",
                              (val, now_str(), t["code"]))
             success += 1
+        except NoYtmData as ne:
+            # 详情页本身无税后收益数据，正常跳过，不写错误日志
+            skipped.append({"code": t["code"], "reason": str(ne)})
         except Exception as e:
             failed.append(t["code"])
             log_fetch_error("ytm_after_tax", t["code"], t["name"], e, JSL_DETAIL + t["code"])
         if i < len(targets) - 1:
             time.sleep(0.8 + random.random() * 1.2)  # 0.8-2.0s 随机延时
-    return jresp({"ok": True, "success": success, "failed": failed,
-                  "total": len(targets), "captured_at": now_str(),
-                  "message": "税后收益抓取完成；失败明细见「抓取错误日志」"})
+    return jresp({"ok": True, "success": success, "failed": failed, "skipped": skipped,
+                  "total": len(targets), "total_scored": total_scored, "min_score": min_score,
+                  "captured_at": now_str(),
+                  "message": "税后收益抓取完成（仅评分≥%s）；失败明细见「抓取错误日志」" % min_score})
 
 
 @app.route("/api/errors")
