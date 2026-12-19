@@ -1915,7 +1915,7 @@ const state={
   ],
   rows:DATA.rows.map(r=>Object.assign({},r)),
   meta:Object.assign({},DATA.meta),
-  params:{wRating:0.7,wVol:0.3,threshold:7,maxPick:20,
+  params:{wRating:0.7,wVol:0.3,threshold:7,
     tiers:[
       {min:8.5,rates:[1,3,5],cls:'l1',label:'≥8.5'},
       {min:8,rates:[2,4,6],cls:'l2',label:'≥8'},
@@ -2104,7 +2104,7 @@ function renderScoring(){
   $('#scoringTable').innerHTML=h+'</tbody>';
 }
 function renderLines(){
-  // 三线划线表展示全部评分≥达标线的标的（不接受 maxPick 截断；maxPick 仅用于复式分组）
+  // 三线划线表展示全部评分达标标的
   const all=picked();
   let ps=matchSearch(all,'lines');
   ps=matchBuyFilter(ps,'lines');
@@ -2170,7 +2170,6 @@ function renderParams(){
    '<div class="ctrl"><label>评级权重</label><input type="range" id="wRating" min="0" max="1" step="0.05" value="'+p.wRating+'"><span id="wRatingV">'+p.wRating.toFixed(2)+'</span></div>'+
    '<div class="ctrl"><label>振幅权重</label><input type="range" id="wVol" min="0" max="1" step="0.05" value="'+p.wVol+'"><span id="wVolV">'+p.wVol.toFixed(2)+'</span></div>'+
    '<div class="ctrl"><label>达标分数线</label><input type="number" id="threshold" min="0" max="10" step="0.1" value="'+p.threshold+'"></div>'+
-   '<div class="ctrl"><label>候选数量上限</label><input type="number" id="maxPick" min="1" max="100" step="1" value="'+p.maxPick+'"></div>'+
    '<div class="hint" id="paramHint">当前公式：综合分 = 评级分 × '+p.wRating.toFixed(2)+' + 振幅分 × '+p.wVol.toFixed(2)+'</div>'+
    '<div style="margin-top:12px"><b style="font-size:13px">三线目标税后收益率（可手动设置）</b>'+
      '<div class="hint" style="margin:3px 0 6px">评分达到该档时，建仓/加仓/观察线分别采用下表收益率（%）</div>'+
@@ -2195,7 +2194,6 @@ function renderParams(){
     recompute();
   }));
   $('#threshold').addEventListener('change',e=>{p.threshold=parseFloat(e.target.value)||0;recompute();log('调整分数线至 '+p.threshold,'—','参数变更')});
-  $('#maxPick').addEventListener('change',e=>{p.maxPick=parseInt(e.target.value)||20;recompute()});
   document.querySelectorAll('.tier-min,.tier-rate').forEach(inp=>{
     inp.addEventListener('change',e=>{
       const i=parseInt(e.target.dataset.i),v=parseFloat(e.target.value);
@@ -2211,7 +2209,7 @@ async function saveParams(){
   const tip=$('#paramSaveTip');
   try{
     const r=await fetch('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({params:{wRating:p.wRating,wVol:p.wVol,threshold:p.threshold,maxPick:p.maxPick,tiers:p.tiers}})});
+      body:JSON.stringify({params:{wRating:p.wRating,wVol:p.wVol,threshold:p.threshold,tiers:p.tiers}})});
     const j=await r.json();
     if(r.ok && !j.error){
       log('保存策略参数到后端',1,['评级'+p.wRating.toFixed(2),'振幅'+p.wVol.toFixed(2),'阈值'+p.threshold].join(' '));
@@ -2530,8 +2528,6 @@ function effPrice(r){return r.price*(1-state.dive/100)}
 function hitLine(r){if(!r||r.price===null)return null;const px=effPrice(r),li=lineInfo(r);for(let i=0;i<3;i++){if(px<=li.prices[i])return{idx:i,label:li.labels[i],price:li.prices[i],cls:['l1','l2','l3'][i]}}return null}
 function soldAmount(p){return(p.sells||[]).reduce((a,s)=>a+Number(s.amount||0),0)}
 function remainAmount(p){return Math.max(0,Number(p.amount||0)-soldAmount(p))}
-function groupIndex(code){const ps=picked().slice(0,state.params.maxPick),n=ps.length,n1=Math.round(n*.3),n2=Math.round(n*.4),i=ps.findIndex(x=>x.code===code);return i<0?-1:(i<n1?0:(i<n1+n2?1:2))}
-function groupName(p){const g=groupIndex(p.code);return g<0?'不在当前候选':['第一线 · 建仓 30%','第二线 · 加仓 40%','第三线 · 观察 30%'][g]}
 function nextPoint(p){
   const r=state.rows.find(x=>x.code===p.code);if(!r)return{txt:'标的不在当前数据',ok:false};
   const li=lineInfo(r),hit=hitLine(r),next=hit?hit.idx+1:0,px=effPrice(r);
@@ -2562,20 +2558,6 @@ function renderHoldings(){
       '<td class="num">'+fmt(p.linePrice,3)+'</td><td>'+p.buyDate+'</td><td class="num">¥'+fmt(p.amount,2)+'</td>'+
       '<td class="hint">'+np.txt+'</td><td class="num">¥'+fmt(soldAmount(p),2)+'</td><td class="num score">¥'+fmt(remainAmount(p),2)+'</td></tr>'});
   $('#holdingsTable').innerHTML=h+'</tbody>';
-}
-function renderCompoundHoldings(){
-  const P=state.positions,buy=P.reduce((a,p)=>a+Number(p.amount||0),0),sold=P.reduce((a,p)=>a+soldAmount(p),0);
-  $('#compoundHoldSummary').innerHTML='<div class="kpis" style="margin-bottom:0">'+
-    [['已买入金额','¥'+fmt(buy,0),'同步自三线划线'],['已卖出金额','¥'+fmt(sold,0),'累计'],['剩余未卖出','¥'+fmt(buy-sold,0),'持仓余额'],['持仓笔数',P.length,'笔']]
-    .map(x=>'<div class="kpi"><div class="lb">'+x[0]+'</div><div class="v">'+x[1]+'</div><div class="s">'+x[2]+'</div></div>').join('')+'</div>';
-  if(!P.length){$('#compoundHoldTable').innerHTML='<tbody><tr><td class="hint" style="padding:18px">暂无持仓，买入记录会自动同步到这里。</td></tr></tbody>';return}
-  let h='<thead><tr><th>代码</th><th>名称</th><th>复式分组</th><th>买点</th><th>买入日期</th><th class="num">买入金额</th><th>复式点位判断</th><th>卖出日期</th><th class="num">卖出金额</th><th class="num">剩余未卖</th><th></th></tr></thead><tbody>';
-  P.slice().reverse().forEach(p=>{const sells=p.sells||[],np=nextPoint(p);
-    h+='<tr><td><b>'+p.code+'</b></td><td>'+p.name+'</td><td>'+groupName(p)+'</td><td>'+p.line+'</td><td>'+p.buyDate+'</td>'+
-      '<td class="num">¥'+fmt(p.amount,2)+'</td><td class="hint">'+np.txt+'</td><td>'+(sells.length?sells[sells.length-1].date:'—')+'</td>'+
-      '<td class="num">¥'+fmt(soldAmount(p),2)+'</td><td class="num score">¥'+fmt(remainAmount(p),2)+'</td>'+
-      '<td>'+(remainAmount(p)>0?'<button class="btn sm" data-action="sell" data-id="'+p.pid+'">标记卖出</button>':'<span class="ladder l1">已清仓</span>')+'</td></tr>'});
-  $('#compoundHoldTable').innerHTML=h+'</tbody>';
 }
 function today(){const d=new Date();return d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate())}
 function openModal(title,html,mode,target){
@@ -2723,7 +2705,6 @@ async function initServer(){
         if('wRating' in cfg.params){p.wRating=cfg.params.wRating;p.wVol=Math.round((1-p.wRating)*100)/100}
         if('wVol' in cfg.params)p.wVol=cfg.params.wVol;
         if('threshold' in cfg.params)p.threshold=cfg.params.threshold;
-        if('maxPick' in cfg.params)p.maxPick=cfg.params.maxPick;
         if(Array.isArray(cfg.params.tiers)&&cfg.params.tiers.length)p.tiers=cfg.params.tiers;
         renderParams();recompute();
         const tip=$('#paramSaveTip');if(tip)tip.textContent='已从后端载入保存的参数';
@@ -2837,8 +2818,16 @@ function openConfigModal(){
     'config',null);
 }
 function exportHoldingsCSV(){
-  const head=['代码','名称','买点','线价','买入日期','买入金额','复式分组','卖出日期','卖出金额','剩余未卖'];
-  const lines=[head.join(',')].concat(state.positions.map(p=>[p.code,p.name,p.line,fmt(p.linePrice,3),p.buyDate,fmt(p.amount,2),groupName(p),(p.sells||[]).map(s=>s.date).join(' / '),fmt(soldAmount(p),2),fmt(remainAmount(p),2)].map(csvEscape).join(',')));
+  const head=['代码','名称','买点','线价','买入日期','买入金额','卖出日期','卖出数量','卖出单价','卖出金额','剩余数量'];
+  const lines=[head.join(',')].concat(state.positions.map(p=>{
+    const sells=p.sells||[];
+    return [p.code,p.name,p.line,fmt(p.linePrice,3),p.buyDate,fmt(p.amount,2),
+      sells.map(s=>s.date).join(' / '),
+      sells.map(s=>fmt(s.qty,0)).join(' / '),
+      sells.map(s=>fmt(s.price,3)).join(' / '),
+      fmt(soldAmount(p),2),
+      p.qty!=null?fmt(posRemainQty(p),0):'—'].map(csvEscape).join(',');
+  }));
   download('持仓明细.csv','\uFEFF'+lines.join('\r\n'),'text/csv;charset=utf-8');
   log('导出持仓明细',state.positions.length,'成功');
 }
@@ -3019,7 +3008,7 @@ document.addEventListener('click',e=>{
   else if(a==='export-csv-view'){download('可转债策略数据_当前视图.csv',toCSV(filtered(),false),'text/csv;charset=utf-8');log('导出 CSV（当前视图）',filtered().length,'成功')}
   else if(a==='export-json')exportJSON();
   else if(a==='export-config'){download('策略配置.json',JSON.stringify({strategy:state.strategy,params:state.params,exportedAt:now()},null,2),'application/json;charset=utf-8');log('导出策略配置',1,'成功')}
-  else if(a==='export-picks'){download('三线候选清单.csv',toCSV(picked().slice(0,state.params.maxPick),true),'text/csv;charset=utf-8');log('导出三线候选清单',Math.min(picked().length,state.params.maxPick),'成功')}
+  else if(a==='export-picks'){download('三线候选清单.csv',toCSV(picked(),true),'text/csv;charset=utf-8');log('导出三线候选清单',picked().length,'成功')}
   else if(a==='trace-export'&&state.selected){
     (async()=>{
       const r=state.selected,obj=makeTrace(r);

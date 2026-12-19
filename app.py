@@ -691,9 +691,10 @@ def api_config():
             p = body["params"]
             # 基于已有参数合并，避免只传部分字段时丢失其它字段（如 tiers）
             params = dict(cfg.get("params") or {})
+            params.pop("maxPick", None)  # 已废弃字段，清理旧配置
             # 仅保存白名单字段并做范围校验
             for key, lo, hi in (("wRating", 0, 1), ("wVol", 0, 1),
-                                ("threshold", 0, 10), ("maxPick", 1, 100)):
+                                ("threshold", 0, 10)):
                 if key in p:
                     try:
                         v = float(p[key])
