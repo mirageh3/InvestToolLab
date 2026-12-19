@@ -252,6 +252,10 @@ code{background:#f1f5f9;padding:1px 5px;border-radius:4px;font-size:12px;color:#
       <button class="btn sm primary" data-action="score-refresh">重算价格分（抓搜狐行情）</button>
     </div>
   </div>
+  <div class="card" id="scoreProgressCard" style="display:none">
+    <div class="ch">计算进度 <span class="badge" id="scoreProgressCount">0 / 0</span></div>
+    <div style="max-height:180px;overflow:auto"><div id="scoreProgress" style="padding:8px 14px;font-size:12px;line-height:1.9"></div></div>
+  </div>
   <div id="scoreFail"></div>
   <div class="grid4">
     <div class="rule-box"><b>评级分档（安全）</b>AAA=10 · AA+=9 · AA=8 · AA−=7 · A+=6 · A=4 · A−=2 · 其他=0</div>
@@ -287,6 +291,10 @@ code{background:#f1f5f9;padding:1px 5px;border-radius:4px;font-size:12px;color:#
       <button class="btn sm primary" style="margin-left:auto" data-action="ytm-refresh">抓取税后收益（仅评分≥7）</button>
     </div>
     <div class="cb hint">目标价 = 现价 × ((1 + 当前到期税后收益) ÷ (1 + 目标收益率)) ^ 剩余年限。仅抓取<b>评分≥7</b>的标的（低评分无需三线计算，可大幅减少请求）。税后收益必须登录集思录详情页抓取，未抓取到的标的不显示三线价格，不使用税前收益替代。</div>
+    <div style="padding:0 14px 12px" id="ytmProgressWrap" hidden>
+      <div style="font-weight:600;font-size:12px;margin-bottom:5px">抓取进度 <span class="badge" id="ytmProgressCount">0 / 0</span></div>
+      <div style="max-height:180px;overflow:auto"><div id="ytmProgress" style="font-size:12px;line-height:1.9"></div></div>
+    </div>
   </div>
   <div class="card">
     <div class="ch">三线价格明细 <span class="badge" id="lineCount"></span></div>
@@ -2154,6 +2162,33 @@ async function renderErrors(){
       rs.map(x=>'<tr><td>'+x.captured_at+'</td><td>'+x.task+'</td><td>'+x.code+'</td><td>'+x.name+'</td><td>'+x.error+'</td><td class="hint">'+x.detail+'</td></tr>').join('')+'</tbody>';
   }catch(e){$('#errTable').innerHTML='<tbody><tr><td class="hint">加载失败：'+e.message+'</td></tr></tbody>'}
 }
+// 通用：POST 流式读取 SSE，每收到一个 data 事件调用 onEvent(obj)；结束时返回 done 对象
+function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+async function streamPost(url, body, onEvent){
+  const resp=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body||{})});
+  if(!resp.ok) throw new Error('HTTP '+resp.status);
+  const reader=resp.body.getReader(), dec=new TextDecoder('utf-8');
+  let buf='', doneObj=null;
+  while(true){
+    const {value,done}=await reader.read();
+    if(done) break;
+    buf+=dec.decode(value,{stream:true});
+    let idx;
+    while((idx=buf.indexOf('\n\n'))>=0){
+      const frame=buf.slice(0,idx); buf=buf.slice(idx+2);
+      const line=frame.split('\n').find(l=>l.startsWith('data: '));
+      if(!line) continue;
+      let obj; try{obj=JSON.parse(line.slice(6))}catch(e){continue}
+      if(obj.type==='done') doneObj=obj;
+      onEvent(obj);
+    }
+  }
+  if(buf.trim()){
+    const line=buf.split('\n').find(l=>l.startsWith('data: '));
+    if(line){let obj;try{obj=JSON.parse(line.slice(6));if(obj.type==='done')doneObj=obj;onEvent(obj)}catch(e){}}
+  }
+  return doneObj;
+}
 function renderYtmStatus(){
   // 仅统计评分≥7的标的（综合分 = 评级分×0.7 + 振幅分×0.3）
   const scored=state.rows.filter(r=>((Number(r.ratingScore)||0)*0.7+(Number(r.volScore)||0)*0.3)>=7);
@@ -2161,17 +2196,33 @@ function renderYtmStatus(){
   const el=$('#ytmStatus');if(el)el.textContent='评分≥7：已获取 '+ok+' / '+scored.length+' 只';
 }
 async function refreshYtm(){
-  const btn=$('[data-action="ytm-refresh"]');if(btn)btn.textContent='抓取中，请稍候…';
+  const btn=$('[data-action="ytm-refresh"]');if(btn)btn.textContent='抓取中…';
+  const wrap=$('#ytmProgressWrap'), list=$('#ytmProgress'), cnt=$('#ytmProgressCount');
+  if(wrap)wrap.hidden=false; if(list)list.innerHTML='';
   try{
-    const r=await fetch('/api/ytm/refresh',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({only_missing:true,min_score:7})});
-    const j=await r.json();
-    if(!j.ok){alert('抓取失败：'+j.error);return}
-    const pb=await (await fetch('/api/bonds')).json();useServerData(pb);
+    const j=await streamPost('/api/ytm/refresh/stream',{only_missing:true,min_score:7},(o)=>{
+      if(o.type==='start'){if(cnt)cnt.textContent='0 / '+o.total;
+        if(list)list.innerHTML='<div class="hint">共 '+o.total+' 只（评分≥'+o.min_score+'），抓取中…</div>';
+      }else if(o.type==='progress'){
+        if(cnt)cnt.textContent=o.i+' / '+o.total;
+        if(list){
+          const cls=o.status==='ok'?'#16a34a':(o.status==='skip'?'#d97706':'#dc2626');
+          const tag=o.status==='ok'?('✔ '+(o.value!=null?(o.value*100).toFixed(2)+'%' :'已更新')):(o.status==='skip'?'— 无数据':'✘ 失败');
+          list.innerHTML+='<div style="color:'+cls+'">['+o.i+'/'+o.total+'] '+esc(o.code)+' '+esc(o.name||'')+' · '+tag+'</div>';
+          list.parentElement.scrollTop=list.parentElement.scrollHeight;
+        }
+      }else if(o.type==='error'){ if(list)list.innerHTML+='<div style="color:#dc2626">'+esc(o.error)+'</div>'; }
+    });
+    if(!j||!j.ok){alert('抓取失败：'+((j&&j.error)||'未知错误'));return}
+    await refreshBondsQuiet();
     log('抓取到期税后收益（评分≥7）',j.success,'成功'+(j.failed.length?' · 失败 '+j.failed.length:''));
     const skipN=(j.skipped||[]).length;
     alert('税后收益抓取完成：成功 '+j.success+' 只'+(skipN?'，无数据跳过 '+skipN+' 只':'')+'，失败 '+j.failed.length+' 只。\n失败明细见「导入/导出」页的抓取错误日志。');
   }catch(e){alert('请求失败：'+e.message)}
   finally{if(btn)btn.textContent='抓取税后收益（仅评分≥7）';renderYtmStatus()}
+}
+async function refreshBondsQuiet(){
+  try{const pb=await (await fetch('/api/bonds')).json();useServerData(pb)}catch(e){}
 }
 function renderLogs(){
   $('#logTable').innerHTML='<thead><tr><th>时间</th><th>操作</th><th>记录数</th><th>状态</th></tr></thead><tbody>'+
@@ -2336,12 +2387,26 @@ async function fetchRemote(){
   }catch(e){alert('请求失败：'+e.message);renderDSStatus(await (await fetch('/api/status')).json())}
 }
 async function refreshScores(){
-  $('#scoreStatus').textContent='抓取中，请稍候（约 1–2 分钟）…';
+  $('#scoreStatus').textContent='计算中…';
+  const card=$('#scoreProgressCard'), list=$('#scoreProgress'), cnt=$('#scoreProgressCount');
+  if(card)card.style.display=''; if(list)list.innerHTML='';
   try{
-    const r=await fetch('/api/score/refresh',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
-    const j=await r.json();
-    if(!j.ok){alert('重算失败：'+j.error);$('#scoreStatus').textContent='重算失败';return}
-    const pb=await (await fetch('/api/bonds')).json();useServerData(pb);
+    const j=await streamPost('/api/score/refresh/stream',{},(o)=>{
+      if(o.type==='start'){
+        if(cnt)cnt.textContent='0 / '+o.total;
+        if(list)list.innerHTML='<div class="hint">共 '+o.total+' 只，计算中…</div>';
+      }else if(o.type==='progress'){
+        if(cnt)cnt.textContent=o.i+' / '+o.total;
+        if(list){
+          const cls=o.status==='ok'?'#16a34a':'#dc2626';
+          const tag=o.status==='ok'?('✔ 振幅 '+((o.amp||0)*100).toFixed(0)+'% → 分 '+(o.vol_score||0)):('✘ 失败'+(o.reason?'（'+o.reason+'）':''));
+          list.innerHTML+='<div style="color:'+cls+'">['+o.i+'/'+o.total+'] '+esc(o.code)+' '+esc(o.name||'')+(o.cached?' · 缓存':'')+' · '+tag+'</div>';
+          list.parentElement.scrollTop=list.parentElement.scrollHeight;
+        }
+      }
+    });
+    if(!j||!j.ok){alert('重算失败：'+((j&&j.error)||'未知错误'));$('#scoreStatus').textContent='重算失败';return}
+    await refreshBondsQuiet();
     $('#scoreStatus').textContent='已更新 '+j.success+'/'+j.total+' 只 · '+j.start_date+' 至 '+j.end_date;
     log('重算价格分',j.success,'成功'+(j.failed.length?' · 失败 '+j.failed.length:''));
     const box=$('#scoreFail');

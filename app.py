@@ -20,7 +20,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 import requests
-from flask import Flask, Response, request, send_from_directory
+from flask import Flask, Response, request, send_from_directory, stream_with_context
 
 BASE = Path(__file__).resolve().parent
 DATA_DIR = BASE / "data"
@@ -54,6 +54,21 @@ except Exception:
 
 def jresp(obj, status=200):
     return Response(json.dumps(obj, ensure_ascii=False), status=status, mimetype="application/json; charset=utf-8")
+
+
+def sse_event(obj):
+    """把一个字典编码为 SSE 事件帧（data: {...}\n\n）。"""
+    return "data: " + json.dumps(obj, ensure_ascii=False) + "\n\n"
+
+
+def sse_response(generator):
+    """包装生成器为流式 SSE 响应，禁用缓冲以确保逐条即时推送。"""
+    return Response(
+        stream_with_context(generator),
+        content_type="text/event-stream; charset=utf-8",
+        headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no",
+                 "Connection": "keep-alive"},
+    )
 
 
 def now_str():
@@ -589,36 +604,33 @@ def api_snapshots():
     return jresp({"rows": [dict(r) for r in rs]})
 
 
-@app.route("/api/ytm/refresh", methods=["POST"])
-def api_ytm_refresh():
-    """抓取【评分≥7】转债的到期税后收益（集思录详情页，必须登录 Cookie）。
-
-    评分 = 评级分×0.7 + 振幅分×0.3（阈值见 min_score，默认 7）。
-    仅抓高评分标的，可大幅减少请求数与超时概率。
-    """
-    body = request.get_json(silent=True) or {}
+def ytm_refresh_events(body):
+    """生成器：逐条抓取税后收益并 yield SSE 事件。前端可边收边显示。"""
     only_missing = bool(body.get("only_missing", True))
     limit = int(body.get("limit", 0) or 0)
     min_score = float(body.get("min_score", 7) or 7)
     cookie = load_config().get("cookie", "").strip()
     if not cookie:
-        return jresp({"ok": False, "error": "未配置登录 Cookie。请先在「全部可转债」页自动登录或手动配置 Cookie。"}, 400)
+        yield sse_event({"type": "error", "error": "未配置登录 Cookie。请先在「全部可转债」页自动登录或手动配置 Cookie。"})
+        return
     with db() as conn:
-        # 综合分 = 评级分×0.7 + 振幅分×0.3，仅保留评分≥阈值的标的
         where = ["(COALESCE(rating_score,0)*0.7 + COALESCE(vol_score,0)*0.3) >= ?"]
         args = [min_score]
         if only_missing:
             where.append("ytm_after_tax IS NULL")
-        sql = "SELECT code,name,rating_score,vol_score FROM bonds WHERE " + " AND ".join(where) + " ORDER BY (COALESCE(rating_score,0)*0.7 + COALESCE(vol_score,0)*0.3) DESC, code"
+        sql = ("SELECT code,name,rating_score,vol_score FROM bonds WHERE " + " AND ".join(where) +
+               " ORDER BY (COALESCE(rating_score,0)*0.7 + COALESCE(vol_score,0)*0.3) DESC, code")
         targets = [dict(x) for x in conn.execute(sql, args).fetchall()]
-        # 评分≥7的标的总数（用于状态展示，不受 only_missing 影响）
         total_scored = conn.execute(
             "SELECT COUNT(*) AS c FROM bonds WHERE (COALESCE(rating_score,0)*0.7 + COALESCE(vol_score,0)*0.3) >= ?",
             (min_score,)).fetchone()["c"]
     if limit > 0:
         targets = targets[:limit]
+    yield sse_event({"type": "start", "total": len(targets), "total_scored": total_scored,
+                     "min_score": min_score})
     success, failed, skipped = 0, [], []
     for i, t in enumerate(targets):
+        status, val, reason = "fail", None, ""
         try:
             raw = fetch_ytm_after_tax(t["code"], cookie)
             val = parse_pct(raw)
@@ -628,18 +640,44 @@ def api_ytm_refresh():
                 conn.execute("UPDATE bonds SET ytm_after_tax=?, ytm_tax_at=? WHERE code=?",
                              (val, now_str(), t["code"]))
             success += 1
+            status = "ok"
         except NoYtmData as ne:
-            # 详情页本身无税后收益数据，正常跳过，不写错误日志
             skipped.append({"code": t["code"], "reason": str(ne)})
+            status, reason = "skip", str(ne)
         except Exception as e:
             failed.append(t["code"])
             log_fetch_error("ytm_after_tax", t["code"], t["name"], e, JSL_DETAIL + t["code"])
+            reason = str(e)
+        yield sse_event({"type": "progress", "i": i + 1, "total": len(targets),
+                         "code": t["code"], "name": t["name"], "status": status,
+                         "value": val, "reason": reason})
         if i < len(targets) - 1:
             time.sleep(0.8 + random.random() * 1.2)  # 0.8-2.0s 随机延时
-    return jresp({"ok": True, "success": success, "failed": failed, "skipped": skipped,
-                  "total": len(targets), "total_scored": total_scored, "min_score": min_score,
-                  "captured_at": now_str(),
-                  "message": "税后收益抓取完成（仅评分≥%s）；失败明细见「抓取错误日志」" % min_score})
+    yield sse_event({"type": "done", "ok": True, "success": success, "failed": failed,
+                     "skipped": skipped, "total": len(targets), "total_scored": total_scored,
+                     "min_score": min_score, "captured_at": now_str(),
+                     "message": "税后收益抓取完成（仅评分≥%s）" % min_score})
+
+
+@app.route("/api/ytm/refresh", methods=["POST"])
+def api_ytm_refresh():
+    """JSON 接口（兼容）：汇总返回，逐条进度请用 /api/ytm/refresh/stream。"""
+    body = request.get_json(silent=True) or {}
+    result = None
+    for frame in ytm_refresh_events(body):
+        obj = json.loads(frame[len("data: "):].strip())
+        if obj.get("type") == "error":
+            return jresp({"ok": False, "error": obj["error"]}, 400)
+        if obj.get("type") == "done":
+            result = obj
+    return jresp(result or {"ok": False, "error": "未产生结果"})
+
+
+@app.route("/api/ytm/refresh/stream", methods=["POST"])
+def api_ytm_refresh_stream():
+    """流式接口：每抓完一条立即推送进度事件。"""
+    body = request.get_json(silent=True) or {}
+    return sse_response(ytm_refresh_events(body))
 
 
 @app.route("/api/errors")
@@ -651,10 +689,8 @@ def api_errors():
     return jresp({"rows": [dict(r) for r in rs]})
 
 
-@app.route("/api/score/refresh", methods=["POST"])
-def api_score_refresh():
-    """重算价格分：抓正股近3年收盘价 -> 振幅 -> 分档，并写回 bonds 表。"""
-    body = request.get_json(silent=True) or {}
+def score_refresh_events(body):
+    """生成器：逐条重算振幅分并 yield SSE 事件，前端可边收边显示。"""
     limit = int(body.get("limit", 0) or 0)
     with db() as conn:
         targets = [dict(x) for x in conn.execute(
@@ -666,9 +702,11 @@ def api_score_refresh():
     captured = now_str()
     success, failed, cached = 0, [], 0
     today = datetime.now().strftime("%Y-%m-%d")
+    yield sse_event({"type": "start", "total": len(targets), "start_date": start, "end_date": end})
     for t in targets:
         # 当日已抓过且区间一致则跳过网络请求，避免重复刷接口
         sc = t["stock_code"]
+        status, amp, vs, reason = "fail", None, None, ""
         with db() as conn:
             cached_row = conn.execute(
                 "SELECT COUNT(*) c, MIN(captured_at) cap FROM price_series WHERE code=?", (sc,)
@@ -687,9 +725,12 @@ def api_score_refresh():
             amp = amplitude_of(closes)
             if amp is None:
                 failed.append(t["code"])
-                log_fetch_error("score_amplitude", t["code"], t["name"],
-                                "无有效收盘价或区间最高/最低计算失败",
+                reason = "无有效收盘价或区间最高/最低计算失败"
+                log_fetch_error("score_amplitude", t["code"], t["name"], reason,
                                 f"正股 {sc} · 价格点数 {len(closes)} · 缓存命中 {has_today}")
+                yield sse_event({"type": "progress", "i": success + len(failed), "total": len(targets),
+                                 "code": t["code"], "name": t["name"], "status": "fail",
+                                 "amp": None, "vol_score": None, "cached": has_today, "reason": reason})
                 continue
             vs = vol_score(amp)
             with db() as conn:
@@ -700,22 +741,46 @@ def api_score_refresh():
                         "INSERT OR REPLACE INTO price_series(code,trade_date,close,captured_at) VALUES(?,?,?,?)",
                         [(sc, d, c, captured) for d, c in closes])
             success += 1
+            status = "ok"
             if not has_today:
                 time.sleep(0.2 + random.random() * 0.1)  # 200-300ms 随机延迟
         except Exception as e:
             failed.append(t["code"])
+            reason = str(e)
+            status = "fail"
             log_fetch_error("score_amplitude", t["code"], t["name"], e,
                             f"正股 {sc} · 缓存命中 {has_today} · {SOHU_HIS}")
+        yield sse_event({"type": "progress", "i": success + len(failed), "total": len(targets),
+                         "code": t["code"], "name": t["name"], "status": status,
+                         "amp": amp, "vol_score": vs, "cached": has_today, "reason": reason})
     with db() as conn:
         conn.execute(
             "INSERT INTO amplitude_runs(captured_at,start_date,end_date,code_count,success_count,raw_note) "
             "VALUES(?,?,?,?,?,?)",
             (captured, start, end, len(targets), success, json.dumps(failed, ensure_ascii=False)))
-    return jresp({
-        "ok": True, "success": success, "failed": failed, "total": len(targets),
-        "cached": cached, "start_date": start, "end_date": end, "captured_at": captured,
-        "formula": "振幅 = (区间最高收盘价 - 最低收盘价) / 最低收盘价；分档 0.6/1/2/3/5",
-    })
+    yield sse_event({"type": "done", "ok": True, "success": success, "failed": failed,
+                     "total": len(targets), "cached": cached, "start_date": start,
+                     "end_date": end, "captured_at": captured,
+                     "formula": "振幅 = (区间最高收盘价 - 最低收盘价) / 最低收盘价；分档 0.6/1/2/3/5"})
+
+
+@app.route("/api/score/refresh", methods=["POST"])
+def api_score_refresh():
+    """JSON 接口（兼容）：汇总返回，逐条进度请用 /api/score/refresh/stream。"""
+    body = request.get_json(silent=True) or {}
+    result = None
+    for frame in score_refresh_events(body):
+        obj = json.loads(frame[len("data: "):].strip())
+        if obj.get("type") == "done":
+            result = obj
+    return jresp(result or {"ok": False, "error": "未产生结果"})
+
+
+@app.route("/api/score/refresh/stream", methods=["POST"])
+def api_score_refresh_stream():
+    """流式接口：每算完一条立即推送进度事件。"""
+    body = request.get_json(silent=True) or {}
+    return sse_response(score_refresh_events(body))
 
 
 @app.route("/api/score/status")

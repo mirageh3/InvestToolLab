@@ -59,9 +59,13 @@
 | POST | `/api/login/start` | 启动自动登录浏览器（弹窗登录后自动保存 Cookie） |
 | GET | `/api/login/status` | 查询自动登录进度 |
 | POST | `/api/fetch` | 立即采集并入库 |
-| POST | `/api/score/refresh` | 抓正股近 3 年收盘价，重算价格分并写回（可传 `{"limit":3}` 小规模测试）；带 200–300ms 随机间隔、失败重试 2 次、当日缓存跳过 |
-| POST | `/api/ytm/refresh` | 抓集思录**详情页**的到期税后收益（必须登录 Cookie，0.8–2.0s 随机延时防封；默认只抓缺失项，可传 `{"only_missing":false}` 全量重抓） |
+| POST | `/api/score/refresh/stream` | **流式**重算价格分（SSE）；每算完一条立即推送进度，前端边收边显示。事件：`start` / `progress` / `done` |
+| POST | `/api/score/refresh` | 同上，JSON 汇总版（兼容旧调用，不逐条推送）。可传 `{"limit":3}` 小规模测试；带 200–300ms 随机间隔、当日缓存跳过 |
+| POST | `/api/ytm/refresh/stream` | **流式**抓集思录详情页税后收益（SSE），逐条推送进度。仅抓评分≥7 |
+| POST | `/api/ytm/refresh` | 同上，JSON 汇总版（兼容）。必须登录 Cookie，0.8–2.0s 随机延时防封；默认 `{"only_missing":true}` |
 | GET | `/api/errors` | 抓取错误日志（Cookie 失效、限流、解析失败等），供分析排查 |
+
+> 前端「重算价格分」与「抓取税后收益」均走 `/stream` 流式接口，计算过程中页面会逐条显示每个标的的结果（成功/无数据/失败），无需等待全部完成。SSE 事件为 `data: {json}\n\n` 格式，`progress` 事件含 `i/total/code/name/status` 等字段。
 | GET | `/api/price/codes` | 列出已有历史收盘价的正股（正股代码 + 名称 + 起止日期） |
 | GET | `/api/price/series?code=<正股代码>&start=&end=` | 按正股代码与时间范围返回收盘价序列 + 区间统计 |
 | GET | `/api/score/status` | 评分重算历史与价格点数量 |
