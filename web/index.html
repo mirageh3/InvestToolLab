@@ -1948,6 +1948,13 @@ function matchYtmFilter(rows,view){
   if(f==='ALL')return rows;
   return rows.filter(r=>f==='POS'?hasThreeLines(r):!hasThreeLines(r));
 }
+// 统一统计：基于全部达标标的，避免各处口径不一致（不套 maxPick 截断）
+function computeStats(){
+  const all=picked();
+  return {total:all.length,
+          hits:all.filter(r=>hitLine(r)).length,
+          posYtm:all.filter(r=>hasThreeLines(r)).length};
+}
 function log(op,count,status){state.logs.unshift({t:now(),op:op,count:count,status:status});renderLogs()}
 
 function renderStrategies(){
@@ -1985,11 +1992,13 @@ function recompute(){
 }
 function renderKpis(){
   const ps=picked(),avg=ps.length?ps.reduce((a,r)=>a+score(r),0)/ps.length:0,top=ps.length?ps[0]:null;
+  const st=computeStats();
   const k=[['数据总量',state.rows.length,'条 · 采集于 '+state.meta.capturedAt],
     ['达标标的',ps.length,'条 · 综合分 ≥ '+state.params.threshold],
+    ['已到买点',st.hits,'只 · 达标标的中触及买点'+(state.dive>0?'（模拟下探 '+state.dive+'%）':'')],
+    ['税后正收益',st.posYtm,'只 · 已算出三线'],
     ['平均综合分',fmt(avg,2),'分 · 达标标的均值'],
-    ['最高评分',top?fmt(score(top),2):'—',top?top.name+'（'+top.code+'）':'—'],
-    ['数据源',state.meta.sources.length,'个 · 集思录 + 搜狐行情']];
+    ['最高评分',top?fmt(score(top),2):'—',top?top.name+'（'+top.code+'）':'—']];
   $('#kpis').innerHTML=k.map(x=>'<div class="kpi"><div class="lb">'+x[0]+'</div><div class="v">'+x[1]+'</div><div class="s">'+x[2]+'</div></div>').join('');
 }
 function renderPicks(){
@@ -2386,9 +2395,13 @@ function nextPoint(p){
   return{txt:(state.dive>0?'模拟价':'现价')+' '+fmt(px,3)+'，未到'+li.labels[0]+' '+fmt(li.prices[0],3),ok:false};
 }
 function renderBuyAlerts(){
-  const ps=picked().slice(0,state.params.maxPick),hits=ps.map(r=>({r:r,h:hitLine(r)})).filter(x=>x.h);
-  if(!hits.length){$('#buyAlerts').innerHTML='<div class="alert-box idle">当前'+(state.dive>0?'模拟下探 '+state.dive+'% 后':'行情')+'暂无标的触及买点。可拖动上方滑块模拟下跌检验提示。</div>';return}
-  $('#buyAlerts').innerHTML='<div class="alert-box"><b>🔔 已到买点 '+hits.length+' 只'+(state.dive>0?'（模拟下探 '+state.dive+'%）':'')+'</b><br>'+
+  // 基于全部达标标的统计（不再用 maxPick 截断），与总览卡片口径一致
+  const all=picked();
+  const hits=all.map(r=>({r:r,h:hitLine(r)})).filter(x=>x.h);
+  const posYtm=all.filter(r=>hasThreeLines(r)).length;
+  const summary='<div class="alert-box" style="margin-bottom:8px"><b>📊 达标 '+all.length+' 只 · 已到买点 '+hits.length+' 只 · 税后正收益（已算出三线）'+posYtm+' 只'+(state.dive>0?'（模拟下探 '+state.dive+'%）':'')+'</b></div>';
+  if(!hits.length){$('#buyAlerts').innerHTML=summary+'<div class="alert-box idle">当前'+(state.dive>0?'模拟下探 '+state.dive+'% 后':'行情')+'暂无标的触及买点。可拖动上方滑块模拟下跌检验提示。</div>';return}
+  $('#buyAlerts').innerHTML=summary+'<div class="alert-box"><b>🔔 已到买点 '+hits.length+' 只</b><br>'+
     hits.slice(0,8).map(x=>x.r.name+'（'+x.r.code+'）已到<b>'+x.h.label+'</b> '+fmt(x.h.price,3)+'，'+(state.dive>0?'模拟价 ':'现价 ')+fmt(effPrice(x.r),3)).join('　·　')+(hits.length>8?' …':'')+'</div>';
 }
 function renderHoldings(){
