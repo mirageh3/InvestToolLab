@@ -689,8 +689,9 @@ def api_config():
             cfg["cookie"] = str(body["cookie"]).strip()
         if "params" in body and isinstance(body["params"], dict):
             p = body["params"]
+            # 基于已有参数合并，避免只传部分字段时丢失其它字段（如 tiers）
+            params = dict(cfg.get("params") or {})
             # 仅保存白名单字段并做范围校验
-            params = {}
             for key, lo, hi in (("wRating", 0, 1), ("wVol", 0, 1),
                                 ("threshold", 0, 10), ("maxPick", 1, 100)):
                 if key in p:
@@ -699,6 +700,23 @@ def api_config():
                         params[key] = max(lo, min(hi, v))
                     except (TypeError, ValueError):
                         pass
+            # 三线收益率档位：数组，逐档校验 min 与三条收益率
+            if "tiers" in p and isinstance(p["tiers"], list):
+                tiers = []
+                for t in p["tiers"]:
+                    if not isinstance(t, dict):
+                        continue
+                    try:
+                        mn = float(t.get("min"))
+                        rates = [float(x) for x in (t.get("rates") or [])[:3]]
+                        if len(rates) != 3:
+                            continue
+                        tiers.append({"min": mn, "rates": rates,
+                                      "cls": str(t.get("cls") or "lx"), "label": str(t.get("label") or ("≥" + str(mn)))})
+                    except (TypeError, ValueError):
+                        continue
+                if tiers:
+                    params["tiers"] = tiers
             cfg["params"] = params
         save_config(cfg)
     saved = load_config().get("params", {})
