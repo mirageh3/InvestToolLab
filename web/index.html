@@ -163,7 +163,7 @@ code{background:#f1f5f9;padding:1px 5px;border-radius:4px;font-size:12px;color:#
   </div>
   <div id="strategyList"></div>
   <div class="divider"></div>
-  <div class="strat" data-action="new-strategy"><div class="ic">＋</div><div class="txt"><div class="nm">新增策略</div><div class="ds">演示插件式接入</div></div></div>
+  <div class="strat" data-action="new-strategy"><div class="ic">＋</div><div class="txt"><div class="nm">扩展策略</div><div class="ds">放入 strategies 目录即接入</div></div></div>
 </aside>
 <main>
 <div class="strategy-bar" id="strategyBar">
@@ -1893,8 +1893,7 @@ const DEFAULT_HIDDEN=['bond_py','stock_py','sw_cd','market_cd','btype','t_flag',
 const state={
   strategy:'three-line',
   strategies:[
-    {id:'three-line',name:'三线-复式',desc:'评级70% + 振幅30%，三线挂单',enabled:true,ic:'三'},
-    {id:'dual-low',name:'双低轮动',desc:'规则待配置 · 可复制模板',enabled:false,ic:'双'}
+    {id:'three-line',name:'三线-复式',desc:'评级70% + 振幅30%，三线挂单',enabled:true,ic:'三',builtin:true}
   ],
   rows:DATA.rows.map(r=>Object.assign({},r)),
   meta:Object.assign({},DATA.meta),
@@ -2380,7 +2379,11 @@ function renderLogs(){
 }
 const POS_KEY='cb_strategy_positions_v1';
 function loadPositions(){try{return JSON.parse(localStorage.getItem(POS_KEY))||[]}catch(e){return []}}
-function savePositions(){try{localStorage.setItem(POS_KEY,JSON.stringify(state.positions))}catch(e){}}
+function savePositions(){
+  try{localStorage.setItem(POS_KEY,JSON.stringify(state.positions))}catch(e){}
+  // 同步到后端数据库长期保存（localStorage 仅作即时备份）
+  fetch('/api/positions',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({positions:state.positions})}).catch(()=>{});
+}
 function effPrice(r){return r.price*(1-state.dive/100)}
 function hitLine(r){if(!r||r.price===null)return null;const px=effPrice(r),li=lineInfo(r);for(let i=0;i<3;i++){if(px<=li.prices[i])return{idx:i,label:li.labels[i],price:li.prices[i],cls:['l1','l2','l3'][i]}}return null}
 function soldAmount(p){return(p.sells||[]).reduce((a,s)=>a+Number(s.amount||0),0)}
@@ -2516,6 +2519,21 @@ async function initServer(){
     const pb=await (await fetch('/api/bonds')).json();
     if(useServerData(pb))log('载入服务端数据',state.rows.length,'成功');
     await loadScoreLastCalc();
+    // 加载 strategies/ 目录下的扩展策略（可插拔，无需改主程序）
+    try{
+      const sj=await (await fetch('/api/strategies')).json();
+      (sj.strategies||[]).forEach(s=>{
+        if(!state.strategies.some(x=>x.id===s.id)){
+          state.strategies.push({id:s.id,name:s.name,desc:s.desc,ic:s.icon||'策',enabled:true,builtin:false,engine:s.engine||null,params:s.params||{},views:s.views||[]});
+        }
+      });
+      if((sj.strategies||[]).length){renderStrategies();log('载入扩展策略',sj.strategies.length,'成功')}
+    }catch(e){}
+    // 加载后端持仓（买卖标记长期保存在数据库）
+    try{
+      const pj=await (await fetch('/api/positions')).json();
+      if(Array.isArray(pj.positions)&&pj.positions.length){state.positions=pj.positions;recompute();log('载入持仓标记',pj.positions.length,'成功')}
+    }catch(e){}
     // 加载后端保存的策略参数（权重等），有则覆盖默认值并重算
     try{
       const cfg=await (await fetch('/api/config')).json();
@@ -2821,8 +2839,7 @@ document.addEventListener('click',e=>{
     })();
   }
   else if(a==='new-strategy'){
-    const nm=prompt('新策略名称（演示插件注册）：','新策略');
-    if(nm&&nm.trim()){const id='s'+Date.now();state.strategies.push({id:id,name:nm.trim(),desc:'待接入评分规则',enabled:false,ic:'新'});renderStrategies();log('注册策略插件',1,'成功 · '+nm.trim())}
+    alert('扩展策略接入方式：\n\n1. 在程序目录的 strategies/ 文件夹中新建一个 .json 策略定义文件（可复制 _template.json 修改）\n2. 把 enabled 设为 true\n3. 重启本地服务，策略即出现在左侧列表；删除该文件即可移除\n\n无需改动主程序。带新算法的策略需按《扩展策略开发规范》提供 engine 模块。');
   }
 });
 $('#pageSize').addEventListener('change',e=>{state.pageSize=e.target.value==='ALL'?'ALL':parseInt(e.target.value);state.page=1;renderTable()});

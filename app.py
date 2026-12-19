@@ -25,10 +25,12 @@ from flask import Flask, Response, request, send_from_directory, stream_with_con
 BASE = Path(__file__).resolve().parent
 DATA_DIR = BASE / "data"
 WEB_DIR = BASE / "web"
+STRATEGIES_DIR = BASE / "strategies"
 DB_PATH = DATA_DIR / "cb_strategy.db"
 CONFIG_PATH = DATA_DIR / "config.json"
 DATA_DIR.mkdir(exist_ok=True)
 WEB_DIR.mkdir(exist_ok=True)
+STRATEGIES_DIR.mkdir(exist_ok=True)
 
 JSL_CLASSIC = "https://www.jisilu.cn/data/cbnew/cb_list_new/"
 JSL_WEB = "https://www.jisilu.cn/webapi/cb/list/"
@@ -173,6 +175,31 @@ def init_db():
             new = b["stock_code"]
             conn.execute("DELETE FROM price_series WHERE code=?", (new,))
             conn.execute("UPDATE price_series SET code=? WHERE code=?", (new, old))
+        # 持仓/买卖标记：需长期保存，单独建表（与临时行情数据分离）
+        conn.execute("""
+        CREATE TABLE IF NOT EXISTS positions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            payload TEXT NOT NULL,
+            updated_at TEXT
+        )""")
+
+
+# ---------- 数据库体积控制 ----------
+# 需要长期保留：positions（买卖/持仓）、bonds（当前快照）
+# 可定期清理：snapshots（原始响应）、price_series（历史行情）、fetch_errors、amplitude_runs
+KEEP = {"snapshots": 20, "fetch_errors": 500, "amplitude_runs": 100}
+
+
+def prune_tables():
+    """清理可再生的历史表，防止数据库无限增大。持仓表从不清理。"""
+    with db() as conn:
+        for table, keep in KEEP.items():
+            n = conn.execute(f"SELECT COUNT(*) c FROM {table}").fetchone()["c"]
+            if n > keep:
+                conn.execute(
+                    f"DELETE FROM {table} WHERE id NOT IN (SELECT id FROM {table} ORDER BY id DESC LIMIT ?)",
+                    (keep,))
+        conn.commit()
 
 
 # ---------- 标准化 ----------
@@ -279,6 +306,8 @@ def save_snapshot(captured, rows, raw_classic, raw_web, cookie_on):
             "INSERT INTO snapshots(captured_at,source,record_count,cookie_on,raw_classic,raw_web) VALUES(?,?,?,?,?,?)",
             (captured, "jisilu/cb_list + webapi", len(rows), 1 if cookie_on else 0, raw_classic, raw_web),
         )
+        conn.commit()
+    prune_tables()  # 采集后清理可再生的历史数据，控制体积
 
 
 def replace_bonds(rows, captured):
@@ -483,6 +512,27 @@ def bonds_payload():
 
 
 # ---------- 路由 ----------
+@app.route("/api/strategies")
+def api_strategies():
+    """扫描 strategies/*.json，返回已启用的扩展策略定义。前端据此渲染侧栏。"""
+    items = []
+    for p in sorted(STRATEGIES_DIR.glob("*.json")):
+        if p.name.startswith("_"):
+            continue  # 下划线开头为模板，不加载
+        try:
+            obj = json.loads(p.read_text(encoding="utf-8"))
+            if not isinstance(obj, dict):
+                continue
+            if not obj.get("enabled"):
+                continue
+            obj.setdefault("id", p.stem)
+            obj["_file"] = p.name
+            items.append(obj)
+        except Exception as e:
+            log_fetch_error("strategy_load", p.name, "", e, str(p))
+    return jresp({"strategies": items})
+
+
 @app.route("/")
 def index():
     return send_from_directory(WEB_DIR, "index.html")
@@ -607,6 +657,48 @@ def api_login_status():
     except Exception:
         st = {"status": "idle", "message": "尚未启动自动登录"}
     return jresp(st)
+
+
+@app.route("/api/positions", methods=["GET", "POST"])
+def api_positions():
+    """买卖/持仓标记：长期保存，写入 positions 表（整包 JSON），与临时行情数据分离。"""
+    if request.method == "POST":
+        body = request.get_json(silent=True) or {}
+        rows = body.get("positions") if isinstance(body, dict) else None
+        if not isinstance(rows, list):
+            return jresp({"ok": False, "error": "positions 必须是数组"}, 400)
+        payload = json.dumps(rows, ensure_ascii=False)
+        with db() as conn:
+            conn.execute("DELETE FROM positions")  # 整包替换，保持与前端 state.positions 一致
+            conn.execute("INSERT INTO positions(payload,updated_at) VALUES(?,?)", (payload, now_str()))
+            conn.commit()
+        return jresp({"ok": True, "count": len(rows), "updated_at": now_str()})
+    with db() as conn:
+        row = conn.execute("SELECT payload,updated_at FROM positions ORDER BY id DESC LIMIT 1").fetchone()
+    if not row:
+        return jresp({"positions": [], "updated_at": None})
+    try:
+        rows = json.loads(row["payload"])
+    except Exception:
+        rows = []
+    return jresp({"positions": rows, "updated_at": row["updated_at"]})
+
+
+@app.route("/api/db/stats")
+def api_db_stats():
+    """各表行数与体积，便于监控数据库增长。"""
+    with db() as conn:
+        tables = ["bonds", "snapshots", "price_series", "amplitude_runs", "fetch_errors", "positions"]
+        out = {}
+        for t in tables:
+            c = conn.execute(f"SELECT COUNT(*) c FROM {t}").fetchone()["c"]
+            out[t] = {"rows": c}
+        try:
+            size = os.path.getsize(DB_PATH)
+        except Exception:
+            size = 0
+    return jresp({"tables": out, "db_bytes": size, "keep_policy": KEEP,
+                 "note": "positions 长期保留；snapshots/errors/runs 超阈值自动清理；price_series 按正股×交易日封顶"})
 
 
 @app.route("/api/snapshots")

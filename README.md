@@ -84,10 +84,40 @@ cb_strategy_service/
 ├─ requirements.txt
 ├─ app.py
 ├─ web/index.html          # 前端页面
+├─ strategies/             # 扩展策略目录（可插拔）
+│  ├─ README.md            # 开发规范
+│  ├─ _template.json       # 策略模板（不加载）
+│  └─ dual-low.json        # 双低轮动示例（enabled=false，首页不显示）
 └─ data/                   # 运行时自动生成
-   ├─ cb_strategy.db       # SQLite（bonds + snapshots）
+   ├─ cb_strategy.db       # SQLite
    └─ config.json          # 本地 cookie 配置
 ```
+
+## 数据保存策略
+
+数据库按数据性质区分，避免越用越大：
+
+| 表 | 性质 | 处理 |
+|---|---|---|
+| `positions` | 长期保存 | 买入 / 持仓 / 卖出标记，永不清理；存浏览器 localStorage 的同时同步入库 |
+| `bonds` | 当前快照 | 每次采集整体替换，固定条数 |
+| `snapshots` | 可再生 | 原始响应，保留最近 20 条，超出自动清理 |
+| `fetch_errors` | 日志 | 保留最近 500 条 |
+| `amplitude_runs` | 计算日志 | 保留最近 100 条 |
+| `price_series` | 临时计算数据 | 历史行情按正股 × 交易日封顶，主键去重不重复增长 |
+
+接口 `GET /api/db/stats` 可查看各表行数、数据库体积与保留策略。
+
+## 扩展策略
+
+策略以插件形式放在 `strategies/` 目录，主程序无需改动：
+
+1. 复制 `_template.json` 为新文件，填写 `id/name/desc/icon`
+2. 设 `enabled:true`、配置 `views`
+3. 重启服务，策略即出现在左侧列表；删除文件或设 `false` 即移除
+4. 带新算法的策略按《扩展策略开发规范》提供 `engine` 模块（规范已存入 ima 笔记）
+
+`dual-low.json` 是已接入接口但默认不显示的示例，把 `enabled` 改为 `true` 即可启用。
 
 ## 安全提醒
 

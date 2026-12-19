@@ -1,0 +1,16 @@
+{
+  "id": "dual-low",
+  "name": "双低轮动",
+  "desc": "双低值排序轮动 · 扩展接口示例",
+  "icon": "双",
+  "enabled": false,
+  "engine": null,
+  "params": {
+    "dual_low_weight": 1.0
+  },
+  "views": [
+    "overview",
+    "all-bonds",
+    "scoring"
+  ]
+}

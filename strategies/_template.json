@@ -1,0 +1,10 @@
+{
+  "id": "my_strategy",
+  "name": "我的策略",
+  "desc": "一句话说明策略思想",
+  "icon": "策",
+  "enabled": false,
+  "engine": null,
+  "params": {},
+  "views": ["overview", "all-bonds", "scoring"]
+}
