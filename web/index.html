@@ -189,6 +189,9 @@ code{background:#f1f5f9;padding:1px 5px;border-radius:4px;font-size:12px;color:#
         <select class="buy-filter" data-view="overview" style="margin-left:auto">
           <option value="ALL">全部买点状态</option><option value="HIT">仅已到买点</option><option value="MISS">仅未到买点</option>
         </select>
+        <select class="ytm-filter" data-view="overview" title="税后正收益即已算出三线">
+          <option value="ALL">全部收益状态</option><option value="POS">仅已到税后正收益</option><option value="NEG">仅未达/未抓</option>
+        </select>
         <input class="tb-search" data-view="overview" placeholder="搜索代码 / 名称 / 正股…">
       </div>
       <div style="max-height:460px;overflow:auto"><table id="pickTable"></table></div>
@@ -318,6 +321,9 @@ code{background:#f1f5f9;padding:1px 5px;border-radius:4px;font-size:12px;color:#
     <div class="ch">三线价格明细 <span class="badge" id="lineCount"></span>
       <select class="buy-filter" data-view="lines" style="margin-left:auto">
         <option value="ALL">全部买点状态</option><option value="HIT">仅已到买点</option><option value="MISS">仅未到买点</option>
+      </select>
+      <select class="ytm-filter" data-view="lines" title="税后正收益即已算出三线">
+        <option value="ALL">全部收益状态</option><option value="POS">仅已到税后正收益</option><option value="NEG">仅未达/未抓</option>
       </select>
       <input class="tb-search" data-view="lines" placeholder="搜索代码 / 名称 / 正股…">
     </div>
@@ -1897,6 +1903,7 @@ const state={
   search:'',rating:'ALL',scoreFilter:'ALL',sortKey:'score',sortDir:-1,page:1,pageSize:10,
   tableSearch:{overview:'',scoring:'',lines:'',compound:''},
   buyFilter:{overview:'ALL',lines:'ALL'},
+  ytmFilter:{overview:'ALL',lines:'ALL'},
   hiddenFields:new Set(DEFAULT_HIDDEN),
   frozenCount:1,
   traceHist:{rows:[],stats:{},code:'',name:'',page:1,pageSize:20},
@@ -1930,6 +1937,16 @@ function matchBuyFilter(rows,view){
   const f=state.buyFilter[view]||'ALL';
   if(f==='ALL')return rows;
   return rows.filter(r=>{const hit=hitLine(r);return f==='HIT'?!!hit:!hit});
+}
+// 税后正收益筛选（已算出三线）：ALL 全部 / POS ytmAfterTax>0 / NEG 未达或未抓
+function hasThreeLines(r){
+  return r.ytmAfterTax!=null && !isNaN(r.ytmAfterTax) && r.ytmAfterTax>0;
+}
+function matchYtmFilter(rows,view){
+  view=view||state.view;
+  const f=state.ytmFilter[view]||'ALL';
+  if(f==='ALL')return rows;
+  return rows.filter(r=>f==='POS'?hasThreeLines(r):!hasThreeLines(r));
 }
 function log(op,count,status){state.logs.unshift({t:now(),op:op,count:count,status:status});renderLogs()}
 
@@ -1976,10 +1993,11 @@ function renderKpis(){
   $('#kpis').innerHTML=k.map(x=>'<div class="kpi"><div class="lb">'+x[0]+'</div><div class="v">'+x[1]+'</div><div class="s">'+x[2]+'</div></div>').join('');
 }
 function renderPicks(){
-  // 展示全部达标标的；应用搜索与买点状态筛选（不再受 maxPick 截断）
+  // 展示全部达标标的；应用搜索、买点状态、税后正收益筛选（不再受 maxPick 截断）
   const all=picked();
   let ps=matchSearch(all,'overview');
   ps=matchBuyFilter(ps,'overview');
+  ps=matchYtmFilter(ps,'overview');
   const filtered=ps.length!==all.length;
   $('#pickCount').textContent='共 '+all.length+' 条达标'+(filtered?' · 筛出 '+ps.length+' 条':'');
   let h='<thead><tr><th>代码</th><th>名称</th><th>评级</th><th class="num">现价</th><th class="num">综合分</th><th class="num">建仓线</th><th class="num">加仓线</th><th class="num">观察线</th><th>买点状态</th><th></th></tr></thead><tbody>';
@@ -2016,6 +2034,7 @@ function renderLines(){
   const all=picked();
   let ps=matchSearch(all,'lines');
   ps=matchBuyFilter(ps,'lines');
+  ps=matchYtmFilter(ps,'lines');
   $('#lineCount').textContent='共 '+all.length+' 条达标'+(ps.length!==all.length?' · 筛出 '+ps.length+' 条':'')+'（评分≥'+state.params.threshold+'）';
   let h='<thead><tr><th>代码</th><th>名称</th><th class="num">综合分</th><th>档位</th><th class="num">现价</th><th class="num">建仓线</th><th class="num">加仓线</th><th class="num">观察线</th><th>买点状态</th><th></th></tr></thead><tbody>';
   ps.forEach(r=>{const s=score(r),u=rules(s),li=lineInfo(r),pr=i=>li.prices[i]!=null?fmt(li.prices[i],3):'—',hit=hitLine(r);
@@ -2811,6 +2830,14 @@ document.querySelectorAll('.tb-search').forEach(inp=>{
 document.querySelectorAll('.buy-filter').forEach(sel=>{
   sel.addEventListener('change',e=>{
     const v=e.target.dataset.view;state.buyFilter[v]=e.target.value;
+    if(v==='overview')renderPicks();
+    else if(v==='lines')renderLines();
+  });
+});
+// 税后正收益（已算出三线）筛选
+document.querySelectorAll('.ytm-filter').forEach(sel=>{
+  sel.addEventListener('change',e=>{
+    const v=e.target.dataset.view;state.ytmFilter[v]=e.target.value;
     if(v==='overview')renderPicks();
     else if(v==='lines')renderLines();
   });
