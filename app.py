@@ -701,6 +701,27 @@ def api_db_stats():
                  "note": "positions 长期保留；snapshots/errors/runs 超阈值自动清理；price_series 按正股×交易日封顶"})
 
 
+@app.route("/api/db/clean", methods=["POST"])
+def api_db_clean():
+    """清理临时数据。白名单控制，禁止清理 positions（长期数据）与 bonds（当前快照）。"""
+    body = request.get_json(silent=True) or {}
+    targets = body.get("tables") or []
+    allowed = {"snapshots", "price_series", "amplitude_runs", "fetch_errors"}
+    targets = [t for t in targets if t in allowed]
+    if not targets:
+        return jresp({"ok": False, "error": "没有可清理的表；仅允许清理 " + ", ".join(sorted(allowed))}, 400)
+    before = {}
+    after = {}
+    with db() as conn:
+        for t in targets:
+            before[t] = conn.execute(f"SELECT COUNT(*) c FROM {t}").fetchone()["c"]
+            conn.execute(f"DELETE FROM {t}")
+            after[t] = conn.execute(f"SELECT COUNT(*) c FROM {t}").fetchone()["c"]
+        conn.commit()
+    return jresp({"ok": True, "cleared": {t: before[t] - after[t] for t in targets},
+                  "note": "positions（持仓）与 bonds（当前快照）未被清理"})
+
+
 @app.route("/api/snapshots")
 def api_snapshots():
     with db() as conn:
