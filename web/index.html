@@ -79,6 +79,8 @@ tbody tr:hover{background:#f8fafc}
 .ctrl label{font-size:12px;color:var(--muted);min-width:92px}
 input[type=number],input[type=text],select{border:1px solid var(--line);border-radius:6px;padding:6px 9px;font-size:13px;font-family:inherit;outline:none;background:#fff}
 .tb-search{padding:4px 9px!important;font-size:12px!important;font-weight:400!important;min-width:180px;max-width:260px}
+.fold-arrow{display:inline-block;transition:transform .15s;font-size:11px;margin-right:4px}
+.fold-head.collapsed .fold-arrow{transform:rotate(-90deg)}
 input:focus,select:focus{border-color:var(--brand2);box-shadow:0 0 0 2px rgba(14,165,233,.12)}
 input[type=range]{flex:1;accent-color:var(--brand)}
 .toolbar{display:flex;gap:9px;align-items:center;flex-wrap:wrap;padding:12px 16px;border-bottom:1px solid var(--line)}
@@ -251,7 +253,9 @@ code{background:#f1f5f9;padding:1px 5px;border-radius:4px;font-size:12px;color:#
 <section class="view" id="view-scoring">
   <div class="head"><h2>评分计算</h2><span class="hint">价格分来自正股近 3 年收盘价，安全分来自评级；历史收盘价入库可追溯</span></div>
   <div class="card">
-    <div class="ch">评分数据源 <span class="badge" id="scoreStatus">—</span></div>
+    <div class="ch">评分数据源 <span class="badge" id="scoreStatus">—</span>
+      <span class="badge" id="scoreLastCalc" style="margin-left:8px">最后计算时间：—</span>
+    </div>
     <div class="cb" style="display:flex;gap:9px;align-items:center;flex-wrap:wrap">
       <span class="hint">价格分 = (区间最高收盘价 − 最低收盘价) / 最低收盘价，按 0.6 / 1 / 2 / 3 / 5 分档；安全分 = 评级；加权 70% + 30%</span>
       <div class="spacer"></div>
@@ -259,8 +263,11 @@ code{background:#f1f5f9;padding:1px 5px;border-radius:4px;font-size:12px;color:#
     </div>
   </div>
   <div class="card" id="scoreProgressCard" style="display:none">
-    <div class="ch">计算进度 <span class="badge" id="scoreProgressCount">0 / 0</span></div>
-    <div style="max-height:180px;overflow:auto"><div id="scoreProgress" style="padding:8px 14px;font-size:12px;line-height:1.9"></div></div>
+    <div class="ch fold-head" data-fold="scoreProgressBody" style="cursor:pointer;user-select:none">
+      <span class="fold-arrow">▼</span> 计算进度 <span class="badge" id="scoreProgressCount">0 / 0</span>
+      <span class="hint" style="margin-left:auto;font-weight:400">点击折叠 / 展开</span>
+    </div>
+    <div id="scoreProgressBody"><div style="max-height:180px;overflow:auto"><div id="scoreProgress" style="padding:8px 14px;font-size:12px;line-height:1.9"></div></div></div>
   </div>
   <div id="scoreFail"></div>
   <div class="grid4">
@@ -300,8 +307,11 @@ code{background:#f1f5f9;padding:1px 5px;border-radius:4px;font-size:12px;color:#
     </div>
     <div class="cb hint">目标价 = 现价 × ((1 + 当前到期税后收益) ÷ (1 + 目标收益率)) ^ 剩余年限。仅抓取<b>评分≥7</b>的标的（低评分无需三线计算，可大幅减少请求）。税后收益必须登录集思录详情页抓取，未抓取到的标的不显示三线价格，不使用税前收益替代。</div>
     <div style="padding:0 14px 12px" id="ytmProgressWrap" hidden>
-      <div style="font-weight:600;font-size:12px;margin-bottom:5px">抓取进度 <span class="badge" id="ytmProgressCount">0 / 0</span></div>
-      <div style="max-height:180px;overflow:auto"><div id="ytmProgress" style="font-size:12px;line-height:1.9"></div></div>
+      <div class="fold-head" data-fold="ytmProgressBody" style="cursor:pointer;user-select:none;font-weight:600;font-size:12px;margin-bottom:5px">
+        <span class="fold-arrow">▼</span> 抓取进度 <span class="badge" id="ytmProgressCount">0 / 0</span>
+        <span class="hint" style="margin-left:auto;font-weight:400">点击折叠 / 展开</span>
+      </div>
+      <div id="ytmProgressBody"><div style="max-height:180px;overflow:auto"><div id="ytmProgress" style="font-size:12px;line-height:1.9"></div></div></div>
     </div>
   </div>
   <div class="card">
@@ -324,7 +334,7 @@ code{background:#f1f5f9;padding:1px 5px;border-radius:4px;font-size:12px;color:#
 
 <section class="view" id="view-compound">
   <div class="head"><h2>复式计算</h2><span class="hint">持仓自动同步；按复式点位判断是否触发下一档，可标记卖出并计算剩余未卖</span></div>
-  <div class="note"><b>口径说明（推演，非原表明文）</b>：原表写明「合计 20 个转债，3 : 4 : 3 分配三线」，但未说明 3:4:3 指资金比例还是只数比例。此处按 <b>资金权重 30% / 40% / 30%</b>、对应标的数 6 / 8 / 6 做示意拆分；<b>复式点位</b>按「现价是否触及下一档买点」判断，均可按你的真实规则替换。</div>
+  <div class="note"><b>口径说明（推演，非原表明文）</b>：原表写明「合计 20 个转债，3 : 4 : 3 分配三线」，但未说明 3:4:3 指资金比例还是只数比例。此处按 <b>资金权重 30% / 40% / 30%</b>、对应标的数 6 / 8 / 6 做示意拆分；<b>复式点位</b>按「现价是否触及下一档买点」判断，均可按实际规则替换。</div>
   <div id="compoundSummary"></div>
   <div style="display:flex;justify-content:flex-end;margin:2px 0 10px">
     <input class="tb-search" data-view="compound" placeholder="搜索代码 / 名称 / 正股（在分组中定位）…" style="min-width:280px">
@@ -2026,7 +2036,7 @@ function renderCompound(){
                 {name:'第三线 · 观察',pct:'30%',color:'#0369a1',rows:ps.slice(n1+n2),u:2}];
   const avg=ps.length?ps.reduce((a,r)=>a+score(r),0)/ps.length:0;
   $('#compoundSummary').innerHTML='<div class="kpis">'+
-    [['候选标的',n,'只 · 按评分降序'],['平均综合分',fmt(avg,2),'分'],['分组结构',n1+' / '+n2+' / '+n3,'只 · 对应 3 : 4 : 3'],['资金权重','30 / 40 / 30','% · 待你确认口径']]
+    [['候选标的',n,'只 · 按评分降序'],['平均综合分',fmt(avg,2),'分'],['分组结构',n1+' / '+n2+' / '+n3,'只 · 对应 3 : 4 : 3'],['资金权重','30 / 40 / 30','% · 口径待确认']]
     .map(x=>'<div class="kpi"><div class="lb">'+x[0]+'</div><div class="v">'+x[1]+'</div><div class="s">'+x[2]+'</div></div>').join('')+'</div>';
   const held=i=>state.positions.filter(p=>groupIndex(p.code)===i).reduce((a,p)=>a+Number(p.amount||0),0);
   $('#compoundGroups').innerHTML=groups.map((g,gi)=>{
@@ -2067,8 +2077,8 @@ async function saveParams(){
     const j=await r.json();
     if(r.ok && !j.error){
       log('保存策略参数到后端',1,['评级'+p.wRating.toFixed(2),'振幅'+p.wVol.toFixed(2),'阈值'+p.threshold].join(' '));
-      if(tip)tip.innerHTML='<span style="color:#b91c1c;font-weight:600">已保存 · 权重变化会改变评分档位，请到「三线划线」重新抓取税后收益并重划三线</span>';
-      alert('参数已保存到后端（重启后仍然有效）。\n\n权重变化会改变评分与档位，进而改变目标收益率与三线价格。请到「三线划线」页重新抓取税后收益并重新划三线。');
+      if(tip)tip.innerHTML='<span style="color:#b91c1c;font-weight:600">已保存 · 权重变化会改变评分档位，到「三线划线」重新抓取税后收益并重划三线</span>';
+      alert('参数已保存到后端（重启后仍然有效）。\n\n权重变化会改变评分与档位，进而改变目标收益率与三线价格。到「三线划线」页重新抓取税后收益并重新划三线。');
     }else{
       if(tip)tip.textContent='保存失败，请重试';
       alert('保存失败：'+(j.error||'未知错误'));
@@ -2236,26 +2246,65 @@ async function streamPost(url, body, onEvent){
   const resp=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body||{})});
   if(!resp.ok) throw new Error('HTTP '+resp.status);
   const reader=resp.body.getReader(), dec=new TextDecoder('utf-8');
-  let buf='', doneObj=null;
-  while(true){
-    const {value,done}=await reader.read();
-    if(done) break;
-    buf+=dec.decode(value,{stream:true});
+  let buf='', doneObj=null, startObj=null, streamErr=null;
+  const stat={ok:0, fail:0, skip:0, failed:[], skipped:[], lastProgress:null};
+  const handle=obj=>{
+    if(obj.type==='start')startObj=obj;
+    else if(obj.type==='done')doneObj=obj;
+    else if(obj.type==='error')streamErr=obj.error;
+    else if(obj.type==='progress'){
+      stat.lastProgress=obj;
+      if(obj.status==='ok')stat.ok++;
+      else if(obj.status==='skip'){stat.skip++; stat.skipped.push({code:obj.code,reason:obj.reason});}
+      else{stat.fail++; stat.failed.push(obj.code);}
+    }
+    if(onEvent)onEvent(obj);
+  };
+  const feed=text=>{
+    buf+=text;
     let idx;
     while((idx=buf.indexOf('\n\n'))>=0){
       const frame=buf.slice(0,idx); buf=buf.slice(idx+2);
-      const line=frame.split('\n').find(l=>l.startsWith('data: '));
-      if(!line) continue;
-      let obj; try{obj=JSON.parse(line.slice(6))}catch(e){continue}
-      if(obj.type==='done') doneObj=obj;
-      onEvent(obj);
+      for(const line of frame.split('\n')){
+        if(!line.startsWith('data: '))continue;
+        let obj; try{obj=JSON.parse(line.slice(6))}catch(e){continue}
+        handle(obj);
+      }
     }
+  };
+  try{
+    while(true){
+      let r;
+      try{ r=await reader.read(); }
+      catch(e){ streamErr=streamErr||('连接中断：'+(e.message||'网络错误')); break; }
+      if(r.done) break;
+      feed(dec.decode(r.value,{stream:true}));
+    }
+    if(buf.trim())feed(buf+'\n\n');
+  }finally{
+    try{reader.releaseLock()}catch(e){}
   }
-  if(buf.trim()){
-    const line=buf.split('\n').find(l=>l.startsWith('data: '));
-    if(line){let obj;try{obj=JSON.parse(line.slice(6));if(obj.type==='done')doneObj=obj;onEvent(obj)}catch(e){}}
+  // done 帧丢失时用累积统计合成完成结果，避免前端卡在"已完成却无提示/不刷新"
+  if(!doneObj){
+    const reached=stat.lastProgress?stat.lastProgress.i:(stat.ok+stat.fail+stat.skip);
+    const total=(startObj&&startObj.total)||(stat.lastProgress&&stat.lastProgress.total)||reached;
+    doneObj={ok:!streamErr, success:stat.ok, failed:stat.failed, skipped:stat.skipped,
+             total:total, reached:reached,
+             start_date:startObj&&startObj.start_date, end_date:startObj&&startObj.end_date,
+             min_score:startObj&&startObj.min_score, total_scored:startObj&&startObj.total_scored,
+             captured_at:now(), _synthesized:true, _error:streamErr};
   }
   return doneObj;
+}
+// 显示评分最后计算时间（来自后端 amplitude_runs 最新一次记录）
+async function loadScoreLastCalc(){
+  try{
+    const j=await (await fetch('/api/score/status')).json();
+    const rows=j.rows||[];
+    const last=rows.length?(rows[0].captured_at||rows[0].start_date):null;
+    const el=$('#scoreLastCalc');
+    if(el)el.textContent='最后计算时间：'+(last||'—')+(rows[0]&&rows[0].success_count!=null?(' · 成功 '+rows[0].success_count+' 只'):'');
+  }catch(e){const el=$('#scoreLastCalc');if(el)el.textContent='最后计算时间：—'}
 }
 function renderYtmStatus(){
   // 仅统计评分≥7的标的（综合分 = 评级分×0.7 + 振幅分×0.3）
@@ -2281,11 +2330,16 @@ async function refreshYtm(){
         }
       }else if(o.type==='error'){ if(list)list.innerHTML+='<div style="color:#dc2626">'+esc(o.error)+'</div>'; }
     });
-    if(!j||!j.ok){alert('抓取失败：'+((j&&j.error)||'未知错误'));return}
+    // 无论 done 帧是否丢失，都刷新数据（后端已逐条写入）
     await refreshBondsQuiet();
+    if(!j||!j.ok){
+      alert('抓取中断：'+((j&&j.error)||(j&&j._error)||'网络异常')+'。已完成的标的已入库并刷新，可稍后重试补齐。');
+      return;
+    }
     log('抓取到期税后收益（评分≥7）',j.success,'成功'+(j.failed.length?' · 失败 '+j.failed.length:''));
     const skipN=(j.skipped||[]).length;
-    alert('税后收益抓取完成：成功 '+j.success+' 只'+(skipN?'，无数据跳过 '+skipN+' 只':'')+'，失败 '+j.failed.length+' 只。\n失败明细见「导入/导出」页的抓取错误日志。');
+    const tail=j._synthesized?'\n（检测到网络中断，已按实际完成的 '+j.reached+' 条汇总并刷新页面数据；未完成的请稍后重试）':'';
+    alert('税后收益抓取完成：成功 '+j.success+' 只'+(skipN?'，无数据跳过 '+skipN+' 只':'')+'，失败 '+j.failed.length+' 只。'+tail+'\n失败明细见「导入/导出」页的抓取错误日志。');
   }catch(e){alert('请求失败：'+e.message)}
   finally{if(btn)btn.textContent='抓取税后收益（仅评分≥7）';renderYtmStatus()}
 }
@@ -2429,6 +2483,7 @@ async function initServer(){
     const st=await (await fetch('/api/status')).json();renderDSStatus(st);
     const pb=await (await fetch('/api/bonds')).json();
     if(useServerData(pb))log('载入服务端数据',state.rows.length,'成功');
+    await loadScoreLastCalc();
     // 加载后端保存的策略参数（权重等），有则覆盖默认值并重算
     try{
       const cfg=await (await fetch('/api/config')).json();
@@ -2487,15 +2542,22 @@ async function refreshScores(){
         }
       }
     });
-    if(!j||!j.ok){alert('重算失败：'+((j&&j.error)||'未知错误'));$('#scoreStatus').textContent='重算失败';return}
+    // 无论 done 帧是否丢失，都刷新数据与最后计算时间（后端已逐条写入）
     await refreshBondsQuiet();
-    $('#scoreStatus').textContent='已更新 '+j.success+'/'+j.total+' 只 · '+j.start_date+' 至 '+j.end_date;
+    await loadScoreLastCalc();
+    if(!j||!j.ok){
+      $('#scoreStatus').textContent='计算中断';
+      alert('重算中断：'+((j&&j.error)||(j&&j._error)||'网络异常')+'。已完成的部分已入库并刷新，可稍后重试补齐。');
+      return;
+    }
+    $('#scoreStatus').textContent='已更新 '+j.success+'/'+(j.total||'')+' 只'+(j.start_date?' · '+j.start_date+' 至 '+j.end_date:'');
     log('重算价格分',j.success,'成功'+(j.failed.length?' · 失败 '+j.failed.length:''));
     const box=$('#scoreFail');
     if(box)box.innerHTML=j.failed.length?
       '<div class="alert-box"><b>评分计算失败 '+j.failed.length+' 只</b>：'+j.failed.join('、')+
       '<br>失败原因已写入错误日志，可到「导入 / 导出」页底部查看，或 <button class="btn sm" data-action="goto-errors">查看错误日志</button></div>':'';
-    alert('评分重算完成：成功 '+j.success+' 只'+(j.failed.length?'，失败 '+j.failed.length+' 只（详见评分页红色提示与错误日志）':''));
+    const tail=j._synthesized?'\n（检测到网络中断，已按实际完成的 '+j.reached+' 条汇总并刷新页面数据；未完成的请稍后重试）':'';
+    alert('评分重算完成：成功 '+j.success+' 只'+(j.failed.length?'，失败 '+j.failed.length+' 只（详见评分页红色提示与错误日志）':'')+tail);
   }catch(e){alert('请求失败：'+e.message);$('#scoreStatus').textContent='重算失败'}
 }
 async function startAutoLogin(){
@@ -2751,6 +2813,16 @@ document.querySelectorAll('.buy-filter').forEach(sel=>{
     const v=e.target.dataset.view;state.buyFilter[v]=e.target.value;
     if(v==='overview')renderPicks();
     else if(v==='lines')renderLines();
+  });
+});
+// 进度面板折叠 / 展开
+document.querySelectorAll('.fold-head').forEach(h=>{
+  h.addEventListener('click',()=>{
+    const body=document.getElementById(h.dataset.fold);
+    if(!body)return;
+    const hidden=body.style.display==='none';
+    body.style.display=hidden?'':'none';
+    h.classList.toggle('collapsed',!hidden);
   });
 });
 $('#ratingFilter').addEventListener('change',e=>{state.rating=e.target.value;state.page=1;renderTable()});
