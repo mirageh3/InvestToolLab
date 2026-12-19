@@ -72,7 +72,13 @@
 | GET | `/api/price/codes` | 列出已有历史收盘价的正股（正股代码 + 名称 + 起止日期） |
 | GET | `/api/price/series?code=<正股代码>&start=&end=` | 按正股代码与时间范围返回收盘价序列 + 区间统计 |
 | GET | `/api/score/status` | 评分重算历史与价格点数量 |
-| GET/POST | `/api/config` | 查看/保存 cookie |
+| GET | `/api/strategies` | 扫描 strategies/*.json，返回已启用策略定义 |
+| POST | `/api/strategy/compute` | 通用计算：按 engine 动态加载模块并计算评分/三线/买点 |
+| POST | `/api/strategy/explain` | 通用溯源：调用引擎 explain() 返回计算过程 |
+| POST | `/api/positions` | 买卖/持仓标记入库（GET 读取） |
+| GET | `/api/db/stats` | 各表行数、数据库体积与保留策略 |
+| POST | `/api/db/clean` | 清理临时数据表（持仓与快照禁止清理） |
+| GET | `/api/config` | 查看/保存 cookie |
 | GET | `/api/snapshots` | 采集历史 |
 | GET | `/api/export?format=csv\|json` | 导出数据 |
 
@@ -87,7 +93,9 @@ cb_strategy_service/
 ├─ strategies/             # 扩展策略目录（可插拔）
 │  ├─ README.md            # 开发规范
 │  ├─ _template.json       # 策略模板（不加载）
-│  └─ dual-low.json        # 双低轮动示例（enabled=false，首页不显示）
+│  ├─ dual-low.json        # 双低轮动示例（enabled=false，首页不显示）
+│  └─ engines/             # v2 算法模块
+│     └─ dual_low_v2.py    # 示例引擎
 └─ data/                   # 运行时自动生成
    ├─ cb_strategy.db       # SQLite
    └─ config.json          # 本地 cookie 配置
@@ -115,7 +123,7 @@ cb_strategy_service/
 1. 复制 `_template.json` 为新文件，填写 `id/name/desc/icon`
 2. 设 `enabled:true`、配置 `views`
 3. 重启服务，策略即出现在左侧列表；删除文件或设 `false` 即移除
-4. 带新算法的策略按《扩展策略开发规范》提供 `engine` 模块（规范已存入 ima 笔记）
+4. 带新算法的策略按《扩展策略开发规范》提供 `engine` 模块（规范已存入 ima 笔记）。v2 通用层已落地：后端 `/api/strategy/compute` 按 engine 名动态加载 `strategies/engines/` 下的模块，前端切换策略时自动调用，**新增策略无需改动 app.py**；参考 `strategies/engines/dual_low_v2.py`。引擎失败时自动回退内置计算。
 
 `dual-low.json` 是已接入接口但默认不显示的示例，把 `enabled` 改为 `true` 即可启用。
 

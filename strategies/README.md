@@ -40,7 +40,23 @@
 
 `views` 可选值：`overview`（策略总览）、`all-bonds`（全部可转债）、`scoring`（评分计算）、`lines`（三线划线）、`compound`（复式计算）。
 
-> 当前版本：策略定义用于**注册与切换显示**，计算仍由内置引擎承担。带新算法的策略需按 v2 规范提供 `engine` 模块，具体规范见笔记《扩展策略开发规范》。
+> 当前版本：策略定义用于**注册与切换显示**，计算仍由内置引擎承担。带新算法的策略需按 v2 规范提供 `engine` 模块——v2 通用层已落地，详见下方与笔记《扩展策略开发规范》。
+
+## v2 带新算法策略（已落地）
+
+后端通用层会按 `engine` 名动态加载 `strategies/engines/<engine_id>.py`，前端切换策略时自动调用通用接口。新增策略**无需改动 app.py**，只需：
+
+1. 在 `strategies/engines/` 新建一个 `.py` 模块，实现 `default_params()` / `compute(rows, params)` / `explain(row, params)`
+2. 在策略 json 里把 `engine` 设为模块名（不含 `.py`），并设 `enabled:true`
+3. 重启服务，切换策略即自动调用引擎计算
+
+`compute()` 返回的每条记录需含 `score`（综合分）、`buy_lines`（三线价格数组）、`hit_index`（命中档位，-1 未到）、`rules`（目标收益率档位）。参考 `engines/dual_low_v2.py`。
+
+通用接口：
+- `POST /api/strategy/compute`：`{engine, params?, rows?}` → 计算结果
+- `POST /api/strategy/explain`：`{engine, row, params?}` → 溯源说明
+
+引擎名仅允许字母/数字/下划线；引擎不存在或计算失败时前端自动回退到内置计算。
 
 ## 双低轮动（示例，暂不显示）
 

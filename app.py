@@ -6,6 +6,7 @@
 数据: data/cb_strategy.db（快照 + 标准化表）
 配置: data/config.json（仅本地保存 cookie，不写入前端）
 """
+import importlib.util
 import csv
 import io
 import json
@@ -531,6 +532,87 @@ def api_strategies():
         except Exception as e:
             log_fetch_error("strategy_load", p.name, "", e, str(p))
     return jresp({"strategies": items})
+
+
+# ---------- 扩展策略通用计算层 ----------
+ENGINE_DIR = STRATEGIES_DIR / "engines"
+ENGINE_DIR.mkdir(exist_ok=True)
+
+
+def load_engine(engine_id):
+    """按 id 动态加载 strategies/engines/<id>.py，返回模块。非法 id 抛错。"""
+    if not re.fullmatch(r"[A-Za-z0-9_]+", engine_id or ""):
+        raise ValueError("引擎名只能包含字母、数字、下划线")
+    path = ENGINE_DIR / (engine_id + ".py")
+    if not path.exists():
+        raise FileNotFoundError(f"引擎模块不存在：{path}")
+    spec = importlib.util.spec_from_file_location("strategy_engine_" + engine_id, path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+@app.route("/api/strategy/compute", methods=["POST"])
+def api_strategy_compute():
+    """通用计算：按 engine 动态加载模块，对当前标的计算评分/三线/买点。
+
+    请求体：{engine, params, rows?}；rows 省略时取 bonds 表。
+    返回：{ok, engine, rows:[{code,score,buy_lines,hit_index, ...}], params}
+    """
+    body = request.get_json(silent=True) or {}
+    engine = str(body.get("engine", "")).strip()
+    try:
+        mod = load_engine(engine)
+    except Exception as e:
+        log_fetch_error("strategy_engine", engine, "", e, str(body)[:300])
+        return jresp({"ok": False, "error": f"引擎加载失败：{type(e).__name__}: {e}"}, 400)
+    try:
+        if "rows" in body and isinstance(body["rows"], list):
+            rows = body["rows"]
+        else:
+            with db() as conn:
+                rows = [dict(r) for r in conn.execute("SELECT * FROM bonds ORDER BY code")]
+        params = dict(body.get("params") or {})
+        if hasattr(mod, "default_params"):
+            defaults = mod.default_params()
+            merged = dict(defaults or {})
+            merged.update(params)
+            params = merged
+        if not hasattr(mod, "compute"):
+            raise RuntimeError("引擎模块缺少 compute(rows, params) 函数")
+        result = mod.compute(rows, params)
+        if not isinstance(result, list):
+            raise RuntimeError("compute() 必须返回列表")
+        return jresp({"ok": True, "engine": engine, "rows": result, "params": params})
+    except Exception as e:
+        log_fetch_error("strategy_engine", engine, "", e, str(body)[:300])
+        return jresp({"ok": False, "error": f"计算失败：{type(e).__name__}: {e}"}, 500)
+
+
+@app.route("/api/strategy/explain", methods=["POST"])
+def api_strategy_explain():
+    """通用溯源：调用引擎的 explain(row, params) 返回计算过程说明。"""
+    body = request.get_json(silent=True) or {}
+    engine = str(body.get("engine", "")).strip()
+    row = body.get("row")
+    if not isinstance(row, dict):
+        return jresp({"ok": False, "error": "缺少 row 对象"}, 400)
+    try:
+        mod = load_engine(engine)
+    except Exception as e:
+        return jresp({"ok": False, "error": f"引擎加载失败：{e}"}, 400)
+    if not hasattr(mod, "explain"):
+        return jresp({"ok": True, "engine": engine, "explain": {"说明": "该引擎未提供 explain()"}, "params": body.get("params") or {}})
+    try:
+        params = dict(body.get("params") or {})
+        if hasattr(mod, "default_params"):
+            merged = dict(mod.default_params() or {})
+            merged.update(params)
+            params = merged
+        return jresp({"ok": True, "engine": engine, "explain": mod.explain(row, params), "params": params})
+    except Exception as e:
+        log_fetch_error("strategy_engine", engine, row.get("code", ""), e, "explain")
+        return jresp({"ok": False, "error": f"溯源失败：{type(e).__name__}: {e}"}, 500)
 
 
 @app.route("/")
