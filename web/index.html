@@ -78,6 +78,7 @@ tbody tr:hover{background:#f8fafc}
 .ctrl{display:flex;align-items:center;gap:10px;margin-bottom:14px}
 .ctrl label{font-size:12px;color:var(--muted);min-width:92px}
 input[type=number],input[type=text],select{border:1px solid var(--line);border-radius:6px;padding:6px 9px;font-size:13px;font-family:inherit;outline:none;background:#fff}
+.tb-search{padding:4px 9px!important;font-size:12px!important;font-weight:400!important;min-width:180px;max-width:260px}
 input:focus,select:focus{border-color:var(--brand2);box-shadow:0 0 0 2px rgba(14,165,233,.12)}
 input[type=range]{flex:1;accent-color:var(--brand)}
 .toolbar{display:flex;gap:9px;align-items:center;flex-wrap:wrap;padding:12px 16px;border-bottom:1px solid var(--line)}
@@ -182,7 +183,9 @@ code{background:#f1f5f9;padding:1px 5px;border-radius:4px;font-size:12px;color:#
   <div class="kpis" id="kpis"></div>
   <div class="grid2">
     <div class="card">
-      <div class="ch">三线候选清单 <span class="badge" id="pickCount"></span></div>
+      <div class="ch">三线候选清单 <span class="badge" id="pickCount"></span>
+        <input class="tb-search" data-view="overview" placeholder="搜索代码 / 名称 / 正股…" style="margin-left:auto">
+      </div>
       <div style="max-height:460px;overflow:auto"><table id="pickTable"></table></div>
     </div>
     <div>
@@ -264,7 +267,9 @@ code{background:#f1f5f9;padding:1px 5px;border-radius:4px;font-size:12px;color:#
     <div class="rule-box"><b>入选条件</b>综合分 ≥ <span id="thT">7</span> 分，按评分降序进入候选清单</div>
   </div>
   <div class="card">
-    <div class="ch">逐标的评分明细 <span class="badge" id="scoreCount"></span></div>
+    <div class="ch">逐标的评分明细 <span class="badge" id="scoreCount"></span>
+      <input class="tb-search" data-view="scoring" placeholder="搜索代码 / 名称 / 正股…" style="margin-left:auto">
+    </div>
     <div style="max-height:560px;overflow:auto"><table id="scoringTable"></table></div>
   </div>
 </section>
@@ -297,7 +302,9 @@ code{background:#f1f5f9;padding:1px 5px;border-radius:4px;font-size:12px;color:#
     </div>
   </div>
   <div class="card">
-    <div class="ch">三线价格明细 <span class="badge" id="lineCount"></span></div>
+    <div class="ch">三线价格明细 <span class="badge" id="lineCount"></span>
+      <input class="tb-search" data-view="lines" placeholder="搜索代码 / 名称 / 正股…" style="margin-left:auto">
+    </div>
     <div style="max-height:450px;overflow:auto"><table id="linesTable"></table></div>
   </div>
   <div class="card">
@@ -313,6 +320,9 @@ code{background:#f1f5f9;padding:1px 5px;border-radius:4px;font-size:12px;color:#
   <div class="head"><h2>复式计算</h2><span class="hint">持仓自动同步；按复式点位判断是否触发下一档，可标记卖出并计算剩余未卖</span></div>
   <div class="note"><b>口径说明（推演，非原表明文）</b>：原表写明「合计 20 个转债，3 : 4 : 3 分配三线」，但未说明 3:4:3 指资金比例还是只数比例。此处按 <b>资金权重 30% / 40% / 30%</b>、对应标的数 6 / 8 / 6 做示意拆分；<b>复式点位</b>按「现价是否触及下一档买点」判断，均可按你的真实规则替换。</div>
   <div id="compoundSummary"></div>
+  <div style="display:flex;justify-content:flex-end;margin:2px 0 10px">
+    <input class="tb-search" data-view="compound" placeholder="搜索代码 / 名称 / 正股（在分组中定位）…" style="min-width:280px">
+  </div>
   <div class="groups" id="compoundGroups"></div>
   <div class="card">
     <div class="ch">持仓与卖出 <span class="badge">买入记录同步至此 · 支持多次部分卖出</span></div>
@@ -1869,6 +1879,7 @@ const state={
   params:{wRating:0.7,wVol:0.3,threshold:7,maxPick:20},
   view:'overview',collapsed:false,dive:0,
   search:'',rating:'ALL',scoreFilter:'ALL',sortKey:'score',sortDir:-1,page:1,pageSize:10,
+  tableSearch:{overview:'',scoring:'',lines:'',compound:''},
   hiddenFields:new Set(DEFAULT_HIDDEN),
   frozenCount:1,
   traceHist:{rows:[],stats:{},code:'',name:'',page:1,pageSize:20},
@@ -1889,6 +1900,13 @@ function lineInfo(r){
   return{s:s,u:u,prices:[price(u[0]),price(u[1]),price(u[2])],labels:['建仓线','加仓线','观察线'],ytm:j,years:n}
 }
 function picked(){return state.rows.filter(r=>score(r)>=state.params.threshold).sort((a,b)=>score(b)-score(a))}
+// 通用表格搜索：按当前视图的搜索词过滤标的（代码/名称/正股代码/正股名）
+function matchSearch(rows,view){
+  view=view||state.view;
+  const q=(state.tableSearch[view]||'').trim().toLowerCase();
+  if(!q)return rows;
+  return rows.filter(r=>[r.code,r.name,r.stockCode,r.stockName].join(' ').toLowerCase().includes(q));
+}
 function log(op,count,status){state.logs.unshift({t:now(),op:op,count:count,status:status});renderLogs()}
 
 function renderStrategies(){
@@ -1934,8 +1952,11 @@ function renderKpis(){
   $('#kpis').innerHTML=k.map(x=>'<div class="kpi"><div class="lb">'+x[0]+'</div><div class="v">'+x[1]+'</div><div class="s">'+x[2]+'</div></div>').join('');
 }
 function renderPicks(){
-  const ps=picked().slice(0,state.params.maxPick);
-  $('#pickCount').textContent='共 '+picked().length+' 条达标，展示前 '+ps.length+' 条';
+  const all=picked(),q=(state.tableSearch.overview||'').trim();
+  // 默认展示复式策略选定的前 maxPick 只；有搜索词时突破上限，在全部达标标的中定位
+  const ps=q?matchSearch(all,'overview'):all.slice(0,state.params.maxPick);
+  const shown=q?ps:all.slice(0,state.params.maxPick);
+  $('#pickCount').textContent=(q?('筛出 '+ps.length+' 条'):('共 '+all.length+' 条达标，展示前 '+shown.length+' 条'));
   let h='<thead><tr><th>代码</th><th>名称</th><th>评级</th><th class="num">现价</th><th class="num">综合分</th><th class="num">建仓线</th><th class="num">加仓线</th><th class="num">三线</th><th></th></tr></thead><tbody>';
   ps.forEach(r=>{const s=score(r),li=lineInfo(r),pr=i=>li.prices[i]!=null?fmt(li.prices[i],3):'—';
     h+='<tr><td><b>'+r.code+'</b></td><td>'+r.name+'</td><td><span class="rating">'+r.rating+'</span></td>'+
@@ -1951,9 +1972,10 @@ function renderDist(){
   $('#dist').innerHTML=arr.map(a=>'<div class="bar-row"><span class="lbl">'+a[0]+'</span><div class="bar-track"><div class="bar-fill" style="width:'+(a[1]/max*100)+'%"></div></div><span class="cnt">'+a[1]+'</span></div>').join('');
 }
 function renderScoring(){
-  $('#scoreCount').textContent='共 '+state.rows.length+' 条';
+  const all=state.rows.slice().sort((a,b)=>score(b)-score(a)),rows=matchSearch(all,'scoring');
+  $('#scoreCount').textContent='共 '+all.length+' 条'+(rows.length!==all.length?' · 筛出 '+rows.length+' 条':'');
   let h='<thead><tr><th>代码</th><th>名称</th><th>评级</th><th class="num">评级分</th><th class="num">振幅%</th><th class="num">振幅分</th><th>加权过程</th><th class="num">综合分</th><th>状态</th><th></th></tr></thead><tbody>';
-  state.rows.slice().sort((a,b)=>score(b)-score(a)).forEach(r=>{
+  rows.forEach(r=>{
     const s=score(r),ok=s>=state.params.threshold;
     h+='<tr><td><b>'+r.code+'</b></td><td>'+r.name+'</td><td><span class="rating">'+r.rating+'</span></td>'+
       '<td class="num">'+fmt(r.ratingScore,0)+'</td><td class="num">'+fmt(r.amplitude,2)+'</td><td class="num">'+fmt(r.volScore,0)+'</td>'+
@@ -1963,8 +1985,10 @@ function renderScoring(){
   $('#scoringTable').innerHTML=h+'</tbody>';
 }
 function renderLines(){
-  const ps=picked().slice(0,state.params.maxPick);
-  $('#lineCount').textContent='共 '+ps.length+' 条候选';
+  // 三线划线表展示全部评分≥达标线的标的（不接受 maxPick 截断；maxPick 仅用于复式分组）
+  const all=picked();
+  const ps=matchSearch(all);
+  $('#lineCount').textContent='共 '+all.length+' 条达标'+(ps.length!==all.length?' · 筛出 '+ps.length+' 条':'')+'（评分≥'+state.params.threshold+'）';
   let h='<thead><tr><th>代码</th><th>名称</th><th class="num">综合分</th><th>档位</th><th class="num">现价</th><th class="num">建仓线</th><th class="num">加仓线</th><th class="num">观察线</th><th>买点状态</th><th></th></tr></thead><tbody>';
   ps.forEach(r=>{const s=score(r),u=rules(s),li=lineInfo(r),pr=i=>li.prices[i]!=null?fmt(li.prices[i],3):'—',hit=hitLine(r);
     const st=hit?'<span class="ladder '+hit.cls+'">已到'+hit.label+'</span>':'<span class="ladder lx">未到买点</span>';
@@ -1975,7 +1999,9 @@ function renderLines(){
   $('#linesTable').innerHTML=h+'</tbody>';
 }
 function renderCompound(){
-  const ps=picked().slice(0,state.params.maxPick),n=ps.length;
+  const all=picked().slice(0,state.params.maxPick),q=(state.tableSearch.compound||'').trim();
+  const ps=q?matchSearch(picked(),'compound'):all; // 搜索时突破上限定位
+  const n=ps.length;
   const n1=Math.round(n*0.3),n2=Math.round(n*0.4),n3=n-n1-n2;
   const groups=[{name:'第一线 · 建仓',pct:'30%',color:'#b91c1c',rows:ps.slice(0,n1),u:0},
                 {name:'第二线 · 加仓',pct:'40%',color:'#c2410c',rows:ps.slice(n1,n1+n2),u:1},
@@ -2652,6 +2678,16 @@ $('#pageSize').addEventListener('change',e=>{state.pageSize=e.target.value==='AL
 window.addEventListener('resize',()=>{if($('#drawer').classList.contains('open'))drawTraceHistChart()});
 $('#dive').addEventListener('input',e=>{state.dive=parseFloat(e.target.value);$('#diveV').textContent=state.dive+'%';recompute()});
 $('#search').addEventListener('input',e=>{state.search=e.target.value;state.page=1;renderTable()});
+// 各页表格快速搜索：输入即过滤对应表格，重渲染当前视图
+document.querySelectorAll('.tb-search').forEach(inp=>{
+  inp.addEventListener('input',e=>{
+    const v=e.target.dataset.view;state.tableSearch[v]=e.target.value;
+    if(v==='overview')renderPicks();
+    else if(v==='scoring')renderScoring();
+    else if(v==='lines')renderLines();
+    else if(v==='compound')renderCompound();
+  });
+});
 $('#ratingFilter').addEventListener('change',e=>{state.rating=e.target.value;state.page=1;renderTable()});
 $('#scoreFilter').addEventListener('change',e=>{state.scoreFilter=e.target.value;state.page=1;renderTable()});
 $('#file').addEventListener('change',e=>{if(e.target.files[0]){const f=e.target.files[0],rd=new FileReader();rd.onload=ev=>ingest(f.name,ev.target.result);rd.readAsText(f,'utf-8');e.target.value=''}});
