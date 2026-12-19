@@ -555,12 +555,27 @@ def api_config():
         body = request.get_json(silent=True) or {}
         if "cookie" in body:
             cfg["cookie"] = str(body["cookie"]).strip()
+        if "params" in body and isinstance(body["params"], dict):
+            p = body["params"]
+            # 仅保存白名单字段并做范围校验
+            params = {}
+            for key, lo, hi in (("wRating", 0, 1), ("wVol", 0, 1),
+                                ("threshold", 0, 10), ("maxPick", 1, 100)):
+                if key in p:
+                    try:
+                        v = float(p[key])
+                        params[key] = max(lo, min(hi, v))
+                    except (TypeError, ValueError):
+                        pass
+            cfg["params"] = params
         save_config(cfg)
+    saved = load_config().get("params", {})
     return jresp({
         "cookie_configured": bool(cfg.get("cookie")),
         "cookie_masked": masked_cookie(cfg.get("cookie", "")),
+        "params": saved,
         "config_path": str(CONFIG_PATH),
-        "note": "cookie 仅保存在本地 data/config.json，不会下发到前端",
+        "note": "cookie 与策略参数仅保存在本地 data/config.json，不会下发到前端以外的位置",
     })
 
 
