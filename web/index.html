@@ -75,6 +75,7 @@ tbody tr:hover{background:#f8fafc}
 .rating{display:inline-block;padding:1px 7px;border-radius:4px;background:#eff6ff;color:#1d4ed8;font-size:11px;font-weight:700}
 .ladder{display:inline-block;padding:2px 8px;border-radius:5px;font-size:11px;font-weight:600}
 .l1{background:#fee2e2;color:#b91c1c}.l2{background:#ffedd5;color:#c2410c}.l3{background:#e0f2fe;color:#0369a1}.lx{background:#f1f5f9;color:var(--muted)}
+.line-hit{color:#b91c1c;font-weight:700;background:#fee2e2;border-radius:4px;padding:1px 6px}
 .ctrl{display:flex;align-items:center;gap:10px;margin-bottom:14px}
 .ctrl label{font-size:12px;color:var(--muted);min-width:92px}
 input[type=number],input[type=text],select{border:1px solid var(--line);border-radius:6px;padding:6px 9px;font-size:13px;font-family:inherit;outline:none;background:#fff}
@@ -187,7 +188,7 @@ code{background:#f1f5f9;padding:1px 5px;border-radius:4px;font-size:12px;color:#
     <div class="card">
       <div class="ch">三线候选清单 <span class="badge" id="pickCount"></span>
         <select class="buy-filter" data-view="overview" style="margin-left:auto">
-          <option value="ALL">全部买点状态</option><option value="HIT">仅已到买点</option><option value="MISS">仅未到买点</option>
+          <option value="ALL">全部买点状态</option><option value="HIT">仅已到买点</option><option value="HIT1">仅已到建仓线</option><option value="HIT2">仅已到加仓线</option><option value="HIT3">仅已到重仓线</option><option value="MISS">仅未到买点</option>
         </select>
         <select class="ytm-filter" data-view="overview" title="税后正收益即已算出三线">
           <option value="ALL">全部收益状态</option><option value="POS">仅已到税后正收益</option><option value="NEG">仅未达/未抓</option>
@@ -320,7 +321,7 @@ code{background:#f1f5f9;padding:1px 5px;border-radius:4px;font-size:12px;color:#
   <div class="card">
     <div class="ch">三线价格明细 <span class="badge" id="lineCount"></span>
       <select class="buy-filter" data-view="lines" style="margin-left:auto">
-        <option value="ALL">全部买点状态</option><option value="HIT">仅已到买点</option><option value="MISS">仅未到买点</option>
+        <option value="ALL">全部买点状态</option><option value="HIT">仅已到买点</option><option value="HIT1">仅已到建仓线</option><option value="HIT2">仅已到加仓线</option><option value="HIT3">仅已到重仓线</option><option value="MISS">仅未到买点</option>
       </select>
       <select class="ytm-filter" data-view="lines" title="税后正收益即已算出三线">
         <option value="ALL">全部收益状态</option><option value="POS">仅已到税后正收益</option><option value="NEG">仅未达/未抓</option>
@@ -1993,12 +1994,18 @@ function matchSearch(rows,view){
   if(!q)return rows;
   return rows.filter(r=>[r.code,r.name,r.stockCode,r.stockName].join(' ').toLowerCase().includes(q));
 }
-// 买点状态筛选：ALL 全部 / HIT 已到买点 / MISS 未到买点
+// 买点状态筛选：ALL 全部 / HIT 已到买点 / HIT1 建仓线 / HIT2 加仓线 / HIT3 重仓线 / MISS 未到买点
 function matchBuyFilter(rows,view){
   view=view||state.view;
   const f=state.buyFilter[view]||'ALL';
   if(f==='ALL')return rows;
-  return rows.filter(r=>{const hit=hitLine(r);return f==='HIT'?!!hit:!hit});
+  if(f==='HIT')return rows.filter(r=>!!hitLine(r));
+  if(f==='MISS')return rows.filter(r=>!hitLine(r));
+  if(f==='HIT1'||f==='HIT2'||f==='HIT3'){
+    const idx=Number(f.slice(3));
+    return rows.filter(r=>{const h=hitLine(r);return h&&h.idx===idx});
+  }
+  return rows;
 }
 // 税后正收益筛选（已算出三线）：ALL 全部 / POS ytmAfterTax>0 / NEG 未达或未抓
 function hasThreeLines(r){
@@ -2079,8 +2086,8 @@ function renderPicks(){
     const hit=hitLine(r);
     const st=hit?'<span class="ladder '+hit.cls+'">已到'+hit.label+'</span>':'<span class="ladder lx">未到买点</span>';
     h+='<tr><td><b>'+r.code+'</b></td><td>'+r.name+'</td><td><span class="rating">'+r.rating+'</span></td>'+
-      '<td class="num">'+fmt(effPrice(r),3)+(state.dive>0?'<br><span class="hint">原 '+fmt(r.price,3)+'</span>':'')+'</td><td class="num score">'+fmt(s,2)+'</td><td class="num">'+pr(0)+'</td>'+
-      '<td class="num">'+pr(1)+'</td><td class="num">'+pr(2)+'</td><td>'+st+'</td>'+
+      '<td class="num">'+fmt(effPrice(r),3)+(state.dive>0?'<br><span class="hint">原 '+fmt(r.price,3)+'</span>':'')+'</td><td class="num score">'+fmt(s,2)+'</td><td class="num'+(hit&&hit.idx===0?' line-hit':'')+'">'+pr(0)+'</td>'+
+      '<td class="num'+(hit&&hit.idx===1?' line-hit':'')+'">'+pr(1)+'</td><td class="num'+(hit&&hit.idx===2?' line-hit':'')+'">'+pr(2)+'</td><td>'+st+'</td>'+
       '<td><button class="btn sm" data-action="trace" data-id="'+r.id+'">溯源</button></td></tr>'});
   $('#pickTable').innerHTML=h+'</tbody>';
 }
@@ -2100,7 +2107,7 @@ function renderScoring(){
       '<td class="num">'+fmt(r.ratingScore,0)+'</td><td class="num">'+(r.amplitude!=null?(r.amplitude*100).toFixed(2):'—')+'</td><td class="num">'+fmt(r.volScore,0)+'</td>'+
       '<td class="hint">'+fmt(r.ratingScore,0)+'×'+state.params.wRating.toFixed(2)+' + '+fmt(r.volScore,0)+'×'+state.params.wVol.toFixed(2)+'</td>'+
       '<td class="num score">'+fmt(s,2)+'</td><td>'+(ok?'<span class="ladder l1">达标</span>':'<span class="ladder lx">未达标</span>')+'</td>'+
-      '<td><button class="btn sm" data-action="trace" data-id="'+r.id+'">过程</button></td></tr>'});
+      '<td><button class="btn sm" data-action="trace" data-id="'+r.id+'">过程</button> <a class="btn sm" href="'+jslLink(r.code)+'" target="_blank" rel="noopener">集思录</a></td></tr>'});
   $('#scoringTable').innerHTML=h+'</tbody>';
 }
 function renderLines(){
@@ -2117,7 +2124,7 @@ function renderLines(){
     const jsl='https://www.jisilu.cn/data/convert_bond_detail/'+r.code;
     h+='<tr><td><b>'+r.code+'</b></td><td>'+r.name+'</td><td class="num score">'+fmt(s,2)+'</td>'+
       '<td><span class="ladder '+u[3]+'">'+u[4]+'</span></td><td class="num">'+ytmTxt+'</td><td class="num">'+fmt(effPrice(r),3)+(state.dive>0?'<br><span class="hint">原 '+fmt(r.price,3)+'</span>':'')+'</td>'+
-      '<td class="num">'+pr(0)+'</td><td class="num">'+pr(1)+'</td><td class="num">'+pr(2)+'</td><td>'+st+'</td>'+
+      '<td class="num'+(hit&&hit.idx===0?' line-hit':'')+'">'+pr(0)+'</td><td class="num'+(hit&&hit.idx===1?' line-hit':'')+'">'+pr(1)+'</td><td class="num'+(hit&&hit.idx===2?' line-hit':'')+'">'+pr(2)+'</td><td>'+st+'</td>'+
       '<td><button class="btn sm" data-action="buy" data-id="'+r.id+'">标记买入</button> <button class="btn sm" data-action="trace" data-id="'+r.id+'">溯源</button> <a class="btn sm" href="'+jsl+'" target="_blank" rel="noopener">集思录</a></td></tr>'});
   $('#linesTable').innerHTML=h+'</tbody>';
 }
@@ -2141,9 +2148,9 @@ function renderCompound(){
   let h1='<thead><tr><th>代码</th><th>名称</th><th class="num">现价</th><th>买点</th><th>买入日期</th><th class="num">单价</th><th class="num">数量</th><th class="num">买入金额</th><th class="num">剩余</th><th></th></tr></thead><tbody>';
   if(!held.length)h1+='<tr><td colspan="10" class="hint" style="padding:16px">暂无持仓，先在「三线划线」标记买入。</td></tr>';
   held.slice().reverse().forEach(p=>{
-    const r=bondOf(p.code),px=r?r.price:null;
+    const r=bondOf(p.code),px=r?r.price:null,bl=buyLineInfo(p);
     h1+='<tr><td><b>'+p.code+'</b></td><td>'+p.name+'</td><td class="num">'+fmt(px,3)+'</td>'+
-      '<td><span class="ladder '+({0:'l1',1:'l2',2:'l3'}[p.lineIdx]||'lx')+'">'+p.line+'</span></td>'+
+      '<td><span class="ladder '+({0:'l1',1:'l2',2:'l3'}[bl.idx]||'lx')+'">'+bl.label+'</span></td>'+
       '<td>'+p.buyDate+'</td><td class="num">'+fmt(buyUnitPrice(p),3)+'</td>'+
       '<td class="num">'+fmt(buyQty(p),0)+'</td><td class="num score">¥'+fmt(buyAmt(p),2)+'</td>'+
       '<td class="num">'+(remainQty(p)!=null?fmt(remainQty(p),0):'—')+'</td>'+
@@ -2528,7 +2535,16 @@ function savePositions(){
   fetch('/api/positions',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({positions:state.positions})}).catch(()=>{});
 }
 function effPrice(r){return r.price*(1-state.dive/100)}
-function hitLine(r){if(!r||r.price===null)return null;const px=effPrice(r),li=lineInfo(r);for(let i=0;i<3;i++){if(px<=li.prices[i])return{idx:i,label:li.labels[i],price:li.prices[i],cls:['l1','l2','l3'][i]}}return null}
+// 按给定价格取已触及的最深一档（建仓线价最高、重仓线价最低）
+function lineForPrice(li,px){let hit=null;for(let i=0;i<3;i++){if(li.prices[i]!=null&&px<=li.prices[i])hit={idx:i,label:li.labels[i],price:li.prices[i],cls:['l1','l2','l3'][i]}}return hit}
+function hitLine(r){if(!r||r.price===null)return null;return lineForPrice(lineInfo(r),effPrice(r))}
+// 买入记录按实际买入单价判定档位；未触及任何线时回退到记录保存的档位
+function buyLineInfo(p){
+  const r=bondOf(p.code);
+  const li=r?lineInfo(r):{labels:['建仓线','加仓线','重仓线'],prices:[p.linePrice,p.linePrice,p.linePrice]};
+  const px=buyUnitPrice(p);
+  return (px!=null?lineForPrice(li,px):null)||{idx:p.lineIdx,label:p.line||'未到买点',price:p.linePrice};
+}
 // 持仓金额/数量统一口径：金额 = 单价 × 数量；旧记录（只有 amount）做兼容
 function buyUnitPrice(p){return p.price!=null?Number(p.price):null}
 function buyQty(p){return p.qty!=null?Number(p.qty):null}
@@ -2568,8 +2584,9 @@ function renderHoldings(){
   if(!P.length){$('#holdingsTable').innerHTML='<tbody><tr><td class="hint" style="padding:18px">尚未标记买入。在上方三线明细中点击「标记买入」录入单价与数量。</td></tr></tbody>';return}
   let h='<thead><tr><th>代码</th><th>名称</th><th>买点</th><th class="num">线价</th><th>买入日期</th><th class="num">单价</th><th class="num">数量</th><th class="num">买入金额</th><th class="num">剩余</th><th></th></tr></thead><tbody>';
   P.slice().reverse().forEach(p=>{
-    h+='<tr><td><b>'+p.code+'</b></td><td>'+p.name+'</td><td><span class="ladder '+({0:'l1',1:'l2',2:'l3'}[p.lineIdx]||'lx')+'">'+p.line+'</span></td>'+
-      '<td class="num">'+fmt(p.linePrice,3)+'</td><td>'+p.buyDate+'</td>'+
+    const bl=buyLineInfo(p);
+    h+='<tr><td><b>'+p.code+'</b></td><td>'+p.name+'</td><td><span class="ladder '+({0:'l1',1:'l2',2:'l3'}[bl.idx]||'lx')+'">'+bl.label+'</span></td>'+
+      '<td class="num">'+fmt(bl.price,3)+'</td><td>'+p.buyDate+'</td>'+
       '<td class="num">'+fmt(buyUnitPrice(p),3)+'</td><td class="num">'+fmt(buyQty(p),0)+'</td>'+
       '<td class="num score">¥'+fmt(buyAmt(p),2)+'</td><td class="num">'+(remainQty(p)!=null?fmt(remainQty(p),0)+' 张':'—')+'</td>'+
       '<td><button class="btn sm" data-action="trace-buy" data-id="'+p.pid+'">溯源</button> <button class="btn sm" data-action="edit-buy" data-id="'+p.pid+'">改</button> <button class="btn sm" data-action="del-buy" data-id="'+p.pid+'">删</button></td></tr>'});
@@ -2592,7 +2609,8 @@ function openBuy(id){
     '<div class="fr"><label>买入日期</label><input type="date" id="fDate" value="'+today()+'"></div>'+
     '<div class="fr"><label>买入单价（元/张）</label><input type="number" id="fPrice" min="0" step="0.001" value="'+fmt(effPrice(r),3)+'"></div>'+
     '<div class="fr"><label>买入数量（张）</label><input type="number" id="fQty" min="1" step="1" placeholder="例如 10"></div>'+
-    '<div class="fr"><label>预估金额</label><div class="ro" id="fAmtPreview">填写单价与数量后自动计算</div></div>','buy',r);
+    '<div class="fr"><label>预估金额</label><div class="ro" id="fAmtPreview">填写单价与数量后自动计算</div></div>'+
+    '<div class="hint">买入档位按实际买入单价自动判定：单价低于哪条线即归入该档，允许低于划线价成交。</div>','buy',r);
   const calc=()=>{const pr=parseFloat($('#fPrice').value),q=parseFloat($('#fQty').value);$('#fAmtPreview').textContent=(pr>0&&q>0)?('¥'+fmt(pr*q,2)):'—'};
   $('#fPrice').addEventListener('input',calc);$('#fQty').addEventListener('input',calc);
 }
@@ -2600,7 +2618,7 @@ function openSell(pid){
   const p=state.positions.find(x=>x.pid===pid);if(!p)return;
   const r=bondOf(p.code),rem=remainQty(p);
   openModal('标记卖出 · '+p.code+' '+p.name,
-    '<div class="fr"><label>持仓信息</label><div class="ro">'+p.line+' · 买入 '+p.buyDate+' · '+fmt(buyUnitPrice(p),3)+'×'+fmt(buyQty(p),0)+' 张</div></div>'+
+    '<div class="fr"><label>持仓信息</label><div class="ro">'+buyLineInfo(p).label+' · 买入 '+p.buyDate+' · '+fmt(buyUnitPrice(p),3)+'×'+fmt(buyQty(p),0)+' 张</div></div>'+
     '<div class="fr"><label>剩余可卖数量</label><div class="ro">'+(rem!=null?fmt(rem,0)+' 张':'旧记录未填数量，请到「修改买入」补录')+'</div></div>'+
     '<div class="fr"><label>卖出日期</label><input type="date" id="fDate" value="'+today()+'"></div>'+
     '<div class="fr"><label>卖出单价（元/张）</label><input type="number" id="fPrice" min="0" step="0.001" value="'+(r?fmt(r.price,3):'')+'"></div>'+
@@ -2609,11 +2627,11 @@ function openSell(pid){
 function openSellCompound(pid){openSell(pid)}
 function openTraceBuy(pid){
   const p=state.positions.find(x=>x.pid===pid);if(!p)return;
-  const sells=posSells(p);
+  const bl=buyLineInfo(p),sells=posSells(p);
   const rows=sells.length?sells.map((s,i)=>'<tr><td>'+s.date+'</td><td class="num">'+(s.price!=null?fmt(s.price,3):'—')+'</td><td class="num">'+(s.qty!=null?fmt(s.qty,0):'—')+'</td><td class="num">¥'+fmt(sellAmt(s),2)+'</td><td><button class="btn sm" data-action="edit-sell" data-id="'+p.pid+'" data-idx="'+i+'">改</button> <button class="btn sm" data-action="del-sell" data-id="'+p.pid+'" data-idx="'+i+'">删</button></td></tr>').join(''):'<tr><td colspan="5" class="hint">暂无卖出记录</td></tr>';
   openModal('溯源买入 · '+p.code+' '+p.name,
     '<div class="fr"><label>买入标的</label><div class="ro">'+p.name+'（'+p.code+'）　<a href="'+jslLink(p.code)+'" target="_blank" rel="noopener">打开集思录 ↗</a></div></div>'+
-    '<div class="fr"><label>买入档位</label><div class="ro"><span class="ladder '+({0:'l1',1:'l2',2:'l3'}[p.lineIdx]||'lx')+'">'+p.line+'</span> · 线价 '+fmt(p.linePrice,3)+'</div></div>'+
+    '<div class="fr"><label>买入档位</label><div class="ro"><span class="ladder '+({0:'l1',1:'l2',2:'l3'}[bl.idx]||'lx')+'">'+bl.label+'</span> · 线价 '+fmt(bl.price,3)+'</div></div>'+
     '<div class="fr"><label>买入日期 / 单价 / 数量</label><div class="ro">'+p.buyDate+' · '+fmt(buyUnitPrice(p),3)+' × '+fmt(buyQty(p),0)+' 张 · ¥'+fmt(buyAmt(p),2)+'</div></div>'+
     '<div class="fr"><label>卖出记录</label><div class="ro"><table style="width:100%;font-size:12px"><thead><tr><th>日期</th><th class="num">单价</th><th class="num">数量</th><th class="num">金额</th><th></th></tr></thead><tbody>'+rows+'</tbody></table></div></div>'+
     '<div class="fr"><label>剩余数量</label><div class="ro">'+(remainQty(p)!=null?fmt(remainQty(p),0)+' 张':'—')+'</div></div>','trace-buy',p);
@@ -2622,13 +2640,14 @@ function openEditBuy(pid){
   const p=state.positions.find(x=>x.pid===pid);if(!p)return;
   const r=bondOf(p.code);
   const li=r?lineInfo(r):{labels:['建仓线','加仓线','重仓线'],prices:[p.linePrice,p.linePrice,p.linePrice]};
-  const opts=li.labels.map((l,i)=>'<option value="'+i+'" '+(i===(p.lineIdx||0)?'selected':'')+'>'+l+' · '+fmt(li.prices[i],3)+'</option>').join('');
+  const bl=buyLineInfo(p);
+  const opts=li.labels.map((l,i)=>'<option value="'+i+'" '+(i===(bl.idx!=null?bl.idx:0)?'selected':'')+'>'+l+' · '+fmt(li.prices[i],3)+'</option>').join('');
   openModal('修改买入记录 · '+p.code+' '+p.name,
     '<div class="fr"><label>买入日期</label><input type="date" id="fDate" value="'+p.buyDate+'"></div>'+
     '<div class="fr"><label>买点档位</label><select id="fLine">'+opts+'</select></div>'+
     '<div class="fr"><label>买入单价（元/张）</label><input type="number" id="fPrice" min="0" step="0.001" value="'+fmt(buyUnitPrice(p),3)+'"></div>'+
     '<div class="fr"><label>买入数量（张）</label><input type="number" id="fQty" min="1" step="1" value="'+fmt(buyQty(p),0)+'"></div>'+
-    '<div class="hint">已卖出 '+fmt(soldQty(p),0)+' 张，买入数量不能小于该值。</div>','edit-buy',p);
+    '<div class="hint">买入档位按实际买入单价自动判定（单价低于哪条线即归入该档）；已卖出 '+fmt(soldQty(p),0)+' 张，买入数量不能小于该值。</div>','edit-buy',p);
 }
 function openEditSell(pid,idx){
   const p=state.positions.find(x=>x.pid===pid);if(!p)return;
@@ -2684,15 +2703,17 @@ function submitModal(){
   if(!(price>0)){alert('单价必须大于 0');return}
   if(!(qty>0)){alert('数量必须大于 0');return}
   if(mode==='buy'){
-    const r=state.modalTarget,li=lineInfo(r),idx=parseInt($('#fLine').value);
-    state.positions.push({pid:'p'+Date.now()+Math.floor(Math.random()*1000),code:r.code,name:r.name,line:li.labels[idx],lineIdx:idx,linePrice:li.prices[idx],buyDate:dt,price:price,qty:qty,sells:[]});
-    log('标记买入 '+r.code,1,'成功 · '+fmt(price,3)+'×'+fmt(qty,0));
+    const r=state.modalTarget,li=lineInfo(r),sel=parseInt($('#fLine').value);
+    const hit=lineForPrice(li,price)||{idx:sel};
+    state.positions.push({pid:'p'+Date.now()+Math.floor(Math.random()*1000),code:r.code,name:r.name,line:li.labels[hit.idx],lineIdx:hit.idx,linePrice:li.prices[hit.idx],buyDate:dt,price:price,qty:qty,sells:[]});
+    log('标记买入 '+r.code,1,'成功 · '+fmt(price,3)+'×'+fmt(qty,0)+' · '+li.labels[hit.idx]);
   }else if(mode==='edit-buy'){
-    const p=state.modalTarget,li=lineInfo(bondOf(p.code)||p),idx=parseInt($('#fLine').value);
+    const p=state.modalTarget,li=lineInfo(bondOf(p.code)||p),sel=parseInt($('#fLine').value);
+    const hit=lineForPrice(li,price)||{idx:sel};
     const oldSold=soldQty(p);
     if(qty<oldSold){alert('买入数量不能小于已卖出数量 '+fmt(oldSold,0)+' 张');return}
-    p.buyDate=dt;p.price=price;p.qty=qty;p.line=li.labels[idx];p.lineIdx=idx;p.linePrice=li.prices[idx];
-    log('修改买入 '+p.code,1,'成功 · '+fmt(price,3)+'×'+fmt(qty,0));
+    p.buyDate=dt;p.price=price;p.qty=qty;p.line=li.labels[hit.idx];p.lineIdx=hit.idx;p.linePrice=li.prices[hit.idx];
+    log('修改买入 '+p.code,1,'成功 · '+fmt(price,3)+'×'+fmt(qty,0)+' · '+li.labels[hit.idx]);
   }else if(mode==='sell'||mode==='sell-compound'||mode==='edit-sell'){
     const p=state.modalTarget;
     let rem=remainQty(p);
@@ -2871,8 +2892,8 @@ function openConfigModal(){
 function exportHoldingsCSV(){
   const head=['代码','名称','买点','线价','买入日期','买入单价','买入数量','买入金额','卖出日期','卖出数量','卖出单价','卖出金额','剩余数量'];
   const lines=[head.join(',')].concat(state.positions.map(p=>{
-    const sells=p.sells||[];
-    return [p.code,p.name,p.line,fmt(p.linePrice,3),p.buyDate,fmt(buyUnitPrice(p),3),fmt(buyQty(p),0),fmt(buyAmt(p),2),
+    const sells=p.sells||[],bl=buyLineInfo(p);
+    return [p.code,p.name,bl.label,fmt(bl.price,3),p.buyDate,fmt(buyUnitPrice(p),3),fmt(buyQty(p),0),fmt(buyAmt(p),2),
       sells.map(s=>s.date).join(' / '),
       sells.map(s=>fmt(s.qty,0)).join(' / '),
       sells.map(s=>fmt(s.price,3)).join(' / '),
