@@ -168,6 +168,7 @@ function render(){
   const t=makeTrace(R),s=score(R),u=rules(s),tl=threeLines(R);
   $('#subtitle').textContent=R.name+'（'+R.code+'）· 正股 '+R.stockName+'（'+R.stockCode+'）';
   $('#body').innerHTML=
+   '<div style="margin-bottom:10px"><a class="btn sm" href="https://www.jisilu.cn/data/convert_bond_detail/'+R.code+'" target="_blank" rel="noopener">打开集思录 ↗</a></div>'+
    '<div class="chain"><div class="node">集思录导出<small>原始字段快照</small></div><span class="arrow">→</span>'+
    '<div class="node">本地留档<small>行号 '+(R.id+1)+' · '+t.采集时间+'</small></div><span class="arrow">→</span>'+
    '<div class="node">评分引擎<small>纯函数可重放</small></div><span class="arrow">→</span>'+
