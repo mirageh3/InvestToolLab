@@ -292,13 +292,17 @@ def fetch_jsl(cookie=""):
     classic = requests.get(JSL_CLASSIC, headers=headers, timeout=25)
     classic.raise_for_status()
     jc = classic.json()
-    rows = jc.get("rows", [])
+    all_rows = jc.get("rows", [])
+    # 经典版接口会一并返回待上市转债：price 为面值 100、volume=0、last_time 与 list_dt 均为空。
+    # 集思录网页版只展示已上市标的，策略池同样不应纳入，这里按上市日期 list_dt 过滤。
+    rows = [r for r in all_rows if str((r.get("cell") or {}).get("list_dt") or "").strip()]
+    skipped_unlisted = len(all_rows) - len(rows)
     web_raw = ""
     try:
         web_raw = requests.get(JSL_WEB, headers=headers, timeout=25).text
     except Exception:
         pass
-    return rows, classic.text, web_raw
+    return rows, classic.text, web_raw, skipped_unlisted
 
 
 def save_snapshot(captured, rows, raw_classic, raw_web, cookie_on):
@@ -660,7 +664,7 @@ def api_fetch():
     cookie = cfg.get("cookie", "").strip()
     captured = now_str()
     try:
-        rows, raw_classic, raw_web = fetch_jsl(cookie)
+        rows, raw_classic, raw_web, skipped_unlisted = fetch_jsl(cookie)
         if not rows:
             log_fetch_error("jsl_fetch", "", "", "接口未返回数据", "请检查 Cookie 是否失效或接口变更")
             return jresp({"ok": False, "error": "接口未返回数据，请检查 cookie 是否失效"}, 502)
@@ -673,7 +677,8 @@ def api_fetch():
             "captured_at": captured,
             "cookie_on": bool(cookie),
             "member_fields_blocked": blocked,
-            "message": "游客模式仅返回部分数据" if not cookie else "采集完成",
+            "skipped_unlisted": skipped_unlisted,
+            "message": ("游客模式仅返回部分数据；" if not cookie else "") + f"已过滤待上市转债 {skipped_unlisted} 只",
         })
     except Exception as e:
         log_fetch_error("jsl_fetch", "", "", e, JSL_CLASSIC)

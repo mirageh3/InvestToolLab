@@ -2783,8 +2783,8 @@ async function fetchRemote(){
     const pb=await (await fetch('/api/bonds')).json();
     useServerData(pb);
     renderDSStatus(await (await fetch('/api/status')).json());
-    log('采集集思录数据',j.count,'成功'+(j.member_fields_blocked.length?' · 会员字段未解锁':''));
-    alert('采集完成：'+j.count+' 条'+(j.member_fields_blocked.length?'\n会员字段需登录解锁：'+j.member_fields_blocked.join(', '):''));
+    log('采集集思录数据',j.count,'成功'+(j.skipped_unlisted?' · 已过滤待上市 '+j.skipped_unlisted+' 只':'')+(j.member_fields_blocked.length?' · 会员字段未解锁':''));
+    alert('采集完成：'+j.count+' 条'+(j.skipped_unlisted?'\n已过滤未上市转债 '+j.skipped_unlisted+' 只':'')+(j.member_fields_blocked.length?'\n会员字段需登录解锁：'+j.member_fields_blocked.join(', '):''));
   }catch(e){alert('请求失败：'+e.message);renderDSStatus(await (await fetch('/api/status')).json())}
 }
 async function refreshScores(){
