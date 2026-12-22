@@ -75,7 +75,7 @@
 | GET | `/api/price/codes` | 列出已有历史收盘价的正股（正股代码 + 名称 + 起止日期） |
 | GET | `/api/price/series?code=<正股代码>&start=&end=` | 按正股代码与时间范围返回收盘价序列 + 区间统计 |
 | GET | `/api/score/status` | 评分重算历史与价格点数量 |
-| GET | `/api/strategies` | 扫描 strategies/*.json，返回已启用策略定义 |
+| GET | `/api/strategies` | 扫描 strategies/ 子文件夹插件 + 旧式 json，返回已启用策略定义 |
 | POST | `/api/strategy/compute` | 通用计算：按 engine 动态加载模块并计算评分/三线/买点 |
 | POST | `/api/strategy/explain` | 通用溯源：调用引擎 explain() 返回计算过程 |
 | POST | `/api/positions` | 买卖/持仓标记入库（GET 读取） |
@@ -121,14 +121,19 @@ cb_strategy_service/
 
 ## 扩展策略
 
-策略以插件形式放在 `strategies/` 目录，主程序无需改动：
+**v3 子文件夹插件（当前方式）**：每个策略一个子文件夹，新增策略只放文件，**永不再改 app.py**。
 
-1. 复制 `_template.json` 为新文件，填写 `id/name/desc/icon`
-2. 设 `enabled:true`、配置 `views`
-3. 重启服务，策略即出现在左侧列表；删除文件或设 `false` 即移除
-4. 带新算法的策略按《扩展策略开发规范》提供 `engine` 模块（规范已存入 ima 笔记）。v2 通用层已落地：后端 `/api/strategy/compute` 按 engine 名动态加载 `strategies/engines/` 下的模块，前端切换策略时自动调用，**新增策略无需改动 app.py**；参考 `strategies/engines/dual_low_v2.py`。引擎失败时自动回退内置计算。
+```
+strategies/<策略id>/
+├─ strategy.json   定义（必须，enabled:true 才显示）
+├─ engine.py       计算引擎（可选）：default_params/compute/explain
+├─ routes.py       自定义接口（可选）：handle(action,body,ctx) / stream(action,body,ctx)
+└─ index.html      独立页面（可选），另有 css/js 等资源直接放同目录
+```
 
-`dual-low.json` 是已接入接口但默认不显示的示例，把 `enabled` 改为 `true` 即可启用。
+通用路由：`/api/strategy/<id>/<action>`（动作）、`/api/strategy/<id>/stream/<action>`（SSE 流式）、`/strategy/<id>/<path>`（静态页面）。下划线开头的文件夹视为模板不加载；`strategies/_plugintest/` 是含全部四类实现的自检样例，可复制为新策略起点。
+
+旧式 `strategies/*.json` 与 `strategies/engines/*.py` 继续兼容（如 `dual-low.json`，默认 `enabled:false`）。详细规范见 `strategies/README.md` 与 ima 笔记《扩展策略开发规范》。
 
 ## 安全提醒
 

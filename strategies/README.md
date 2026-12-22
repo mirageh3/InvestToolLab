@@ -42,15 +42,37 @@
 
 > 当前版本：策略定义用于**注册与切换显示**，计算仍由内置引擎承担。带新算法的策略需按 v2 规范提供 `engine` 模块——v2 通用层已落地，详见下方与笔记《扩展策略开发规范》。
 
-## v2 带新算法策略（已落地）
+## v3 子文件夹插件（当前推荐，app.py 已一次性改造完成）
 
-后端通用层会按 `engine` 名动态加载 `strategies/engines/<engine_id>.py`，前端切换策略时自动调用通用接口。新增策略**无需改动 app.py**，只需：
+**每个策略一个子文件夹，新增策略只放文件，永不再改 app.py。**
 
-1. 在 `strategies/engines/` 新建一个 `.py` 模块，实现 `default_params()` / `compute(rows, params)` / `explain(row, params)`
-2. 在策略 json 里把 `engine` 设为模块名（不含 `.py`），并设 `enabled:true`
-3. 重启服务，切换策略即自动调用引擎计算
+```
+strategies/
+└─ my_fund_strategy/          # 文件夹名 = 策略 id，字母数字下划线
+   ├─ strategy.json          # 策略定义（必须），enabled:true 才显示
+   ├─ engine.py              # 计算引擎（可选）：default_params/compute/explain
+   ├─ routes.py              # 自定义接口（可选）：handle(action, body, ctx) / stream(action, body, ctx)
+   ├─ index.html             # 自定义页面（可选）
+   └─ *.css / *.js           # 其他静态资源（可选）
+```
 
-`compute()` 返回的每条记录需含 `score`（综合分）、`buy_lines`（三线价格数组）、`hit_index`（命中档位，-1 未到）、`rules`（目标收益率档位）。参考 `engines/dual_low_v2.py`。
+通用层能力：
+
+| 能力 | 路由 | 插件侧实现 |
+|---|---|---|
+| 策略发现 | `GET /api/strategies` | 扫描每个子文件夹的 `strategy.json`，返回 `_layout:"folder"` |
+| 计算引擎 | `POST /api/strategy/compute` | `engine.py` 的 `default_params/compute/explain`，也可用 `<id>.py` 命名 |
+| 自定义动作 | `GET/POST /api/strategy/<id>/<action>` | `routes.py` 的 `handle(action, body, ctx)` 返回 dict |
+| 流式动作 | `POST /api/strategy/<id>/stream/<action>` | `routes.py` 的 `stream(action, body, ctx)` 生成器 yield SSE 帧 |
+| 静态页面 | `/strategy/<id>/<path>` | 直接放 `index.html` / css / js 等文件 |
+
+`ctx` 向插件注入 `db`（数据库函数，用法 `with ctx["db"]() as conn`）、`log_error`、`now_str`、`base`、`data_dir`、`folder`。插件无需 import app.py。
+
+下划线开头的文件夹视为模板，**不加载**。`_plugintest/` 是可运行的插件自检样例，包含上述全部四类的最小实现，可作为新策略模板复制。
+
+## v2 旧式单文件策略（向后兼容）
+
+`strategies/engines/<engine_id>.py` 仍可加载，旧的双低示例继续有效。新增策略优先用 v3 子文件夹方式。
 
 通用接口：
 - `POST /api/strategy/compute`：`{engine, params?, rows?}` → 计算结果

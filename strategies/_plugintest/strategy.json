@@ -1,0 +1,8 @@
+{
+  "id": "_plugintest",
+  "name": "插件机制自检",
+  "desc": "用于验证子文件夹插件机制，下划线开头不加载",
+  "enabled": true,
+  "engine": "engine",
+  "views": ["overview"]
+}

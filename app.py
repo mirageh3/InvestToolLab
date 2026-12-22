@@ -528,20 +528,57 @@ def bonds_payload():
 
 
 # ---------- 路由 ----------
-@app.route("/api/strategies")
-def api_strategies():
-    """扫描 strategies/*.json，返回已启用的扩展策略定义。前端据此渲染侧栏。"""
-    items = []
-    for p in sorted(STRATEGIES_DIR.glob("*.json")):
-        if p.name.startswith("_"):
-            continue  # 下划线开头为模板，不加载
+def discover_strategy_folders():
+    """扫描 strategies/ 下每个子文件夹为一个独立策略目录。
+
+    识别规则：子文件夹内存在 strategy.json 即视为一个策略；下划线开头的
+    文件夹视为模板跳过。返回 [(策略id, 目录路径, 定义dict)]。
+    """
+    out = []
+    for d in sorted(STRATEGIES_DIR.iterdir()):
+        if not d.is_dir() or d.name.startswith("_"):
+            continue
+        manifest = d / "strategy.json"
+        if not manifest.exists():
+            continue
         try:
-            obj = json.loads(p.read_text(encoding="utf-8"))
+            obj = json.loads(manifest.read_text(encoding="utf-8"))
             if not isinstance(obj, dict):
                 continue
-            if not obj.get("enabled"):
+            out.append((d.name, d, obj))
+        except Exception as e:
+            log_fetch_error("strategy_load", d.name, "", e, str(manifest))
+    return out
+
+
+@app.route("/api/strategies")
+def api_strategies():
+    """扫描策略：优先 strategies/<id>/strategy.json（子文件夹插件），
+    兼容旧式 strategies/*.json。返回已启用的策略定义，前端据此渲染侧栏。"""
+    items = []
+    seen = set()
+    # 新式：每个策略一个子文件夹
+    for sid, folder, obj in discover_strategy_folders():
+        if not obj.get("enabled"):
+            continue
+        obj.setdefault("id", sid)
+        obj["_dir"] = folder.name
+        obj["_layout"] = "folder"
+        obj["_file"] = "strategy.json"
+        items.append(obj)
+        seen.add(sid)
+    # 旧式：strategies/*.json（兼容既有 dual-low 等）
+    for p in sorted(STRATEGIES_DIR.glob("*.json")):
+        if p.name.startswith("_"):
+            continue
+        try:
+            obj = json.loads(p.read_text(encoding="utf-8"))
+            if not isinstance(obj, dict) or not obj.get("enabled"):
                 continue
             obj.setdefault("id", p.stem)
+            if obj["id"] in seen:
+                continue
+            obj["_layout"] = "legacy"
             obj["_file"] = p.name
             items.append(obj)
         except Exception as e:
@@ -554,17 +591,115 @@ ENGINE_DIR = STRATEGIES_DIR / "engines"
 ENGINE_DIR.mkdir(exist_ok=True)
 
 
+def strategy_folder(sid):
+    """返回策略子文件夹路径；id 非法或不存在返回 None。"""
+    if not re.fullmatch(r"[A-Za-z0-9_]+", sid or ""):
+        return None
+    d = STRATEGIES_DIR / sid
+    return d if d.is_dir() else None
+
+
 def load_engine(engine_id):
-    """按 id 动态加载 strategies/engines/<id>.py，返回模块。非法 id 抛错。"""
+    """按 id 动态加载引擎模块，返回模块。查找顺序：
+    1) strategies/<id>/engine.py（子文件夹插件）
+    2) strategies/<id>/<id>.py（子文件夹内以 id 命名的模块）
+    3) strategies/engines/<id>.py（旧式兼容）
+    非法 id 抛错。"""
     if not re.fullmatch(r"[A-Za-z0-9_]+", engine_id or ""):
         raise ValueError("引擎名只能包含字母、数字、下划线")
-    path = ENGINE_DIR / (engine_id + ".py")
-    if not path.exists():
-        raise FileNotFoundError(f"引擎模块不存在：{path}")
+    candidates = []
+    folder = strategy_folder(engine_id)
+    if folder:
+        candidates.append(folder / "engine.py")
+        candidates.append(folder / (engine_id + ".py"))
+    candidates.append(ENGINE_DIR / (engine_id + ".py"))
+    path = next((p for p in candidates if p.exists()), None)
+    if path is None:
+        raise FileNotFoundError(f"引擎模块不存在：{engine_id}（已查找 {len(candidates)} 处）")
     spec = importlib.util.spec_from_file_location("strategy_engine_" + engine_id, path)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
+
+
+# ---------- 子文件夹插件：自定义路由与页面 ----------
+def load_plugin_module(sid, filename):
+    """从 strategies/<sid>/<filename> 加载 Python 模块，id 与文件名均做白名单校验。"""
+    if not re.fullmatch(r"[A-Za-z0-9_]+", filename or ""):
+        raise ValueError("插件文件名只能包含字母、数字、下划线")
+    folder = strategy_folder(sid)
+    if not folder:
+        raise FileNotFoundError(f"策略目录不存在：{sid}")
+    path = folder / (filename + ".py")
+    if not path.exists():
+        raise FileNotFoundError(f"插件模块不存在：{path}")
+    spec = importlib.util.spec_from_file_location(f"strategy_{sid}_{filename}", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+@app.route("/api/strategy/<sid>/<action>", methods=["GET", "POST"])
+def api_strategy_action(sid, action):
+    """通用插件动作路由：把请求分发到 strategies/<sid>/routes.py 的 handle(action, body)。
+
+    插件模块需实现 handle(action, body, ctx) -> dict，ctx 提供 db/log_fetch_error/now_str
+    等能力，插件无需 import app.py。这样新增策略只需放子文件夹，永不改动 app.py。
+    """
+    if not re.fullmatch(r"[A-Za-z0-9_]+", action or ""):
+        return jresp({"ok": False, "error": "动作名只能包含字母、数字、下划线"}, 400)
+    try:
+        mod = load_plugin_module(sid, "routes")
+    except Exception as e:
+        return jresp({"ok": False, "error": f"插件加载失败：{type(e).__name__}: {e}"}, 404)
+    if not hasattr(mod, "handle"):
+        return jresp({"ok": False, "error": "插件 routes.py 缺少 handle(action, body, ctx)"}, 500)
+    body = request.get_json(silent=True) or {}
+    ctx = {"db": db, "log_error": log_fetch_error, "now_str": now_str,
+           "base": BASE, "data_dir": DATA_DIR, "folder": strategy_folder(sid)}
+    try:
+        result = mod.handle(action, body, ctx)
+        if not isinstance(result, dict):
+            result = {"ok": True, "data": result}
+        return jresp(result)
+    except Exception as e:
+        log_fetch_error("strategy_action", sid, action, e, str(body)[:300])
+        return jresp({"ok": False, "error": f"动作执行失败：{type(e).__name__}: {e}"}, 500)
+
+
+@app.route("/api/strategy/<sid>/stream/<action>", methods=["POST"])
+def api_strategy_stream(sid, action):
+    """通用插件流式路由：调用 strategies/<sid>/routes.py 的 stream(action, body, ctx)，
+    返回 SSE。插件生成器自行 yield sse_event 格式帧。"""
+    if not re.fullmatch(r"[A-Za-z0-9_]+", action or ""):
+        return jresp({"ok": False, "error": "动作名只能包含字母、数字、下划线"}, 400)
+    try:
+        mod = load_plugin_module(sid, "routes")
+    except Exception as e:
+        return jresp({"ok": False, "error": f"插件加载失败：{type(e).__name__}: {e}"}, 404)
+    if not hasattr(mod, "stream"):
+        return jresp({"ok": False, "error": "插件 routes.py 缺少 stream(action, body, ctx)"}, 500)
+    body = request.get_json(silent=True) or {}
+    ctx = {"db": db, "log_error": log_fetch_error, "now_str": now_str,
+           "base": BASE, "data_dir": DATA_DIR, "folder": strategy_folder(sid)}
+    def gen():
+        try:
+            for frame in mod.stream(action, body, ctx):
+                yield frame
+        except Exception as e:
+            log_fetch_error("strategy_stream", sid, action, e, str(body)[:300])
+            yield sse_event({"type": "error", "error": f"{type(e).__name__}: {e}"})
+            yield sse_event({"type": "done", "ok": False, "error": str(e)})
+    return sse_response(gen())
+
+
+@app.route("/strategy/<sid>/<path:name>")
+def strategy_static(sid, name):
+    """通用插件静态资源路由：提供 strategies/<sid>/ 下的页面与资源。"""
+    folder = strategy_folder(sid)
+    if not folder:
+        return "策略目录不存在", 404
+    return send_from_directory(folder, name)
 
 
 @app.route("/api/strategy/compute", methods=["POST"])

@@ -2779,7 +2779,7 @@ async function initServer(){
       const sj=await (await fetch('/api/strategies')).json();
       (sj.strategies||[]).forEach(s=>{
         if(!state.strategies.some(x=>x.id===s.id)){
-          state.strategies.push({id:s.id,name:s.name,desc:s.desc,ic:s.icon||'策',enabled:true,builtin:false,engine:s.engine||null,params:s.params||{},views:s.views||[]});
+          state.strategies.push({id:s.id,name:s.name,desc:s.desc,ic:s.icon||'策',enabled:true,builtin:false,engine:s.engine||null,params:s.params||{},views:s.views||[],layout:s._layout||'legacy',dir:s._dir||''});
         }
       });
       if((sj.strategies||[]).length){renderStrategies();log('载入扩展策略',sj.strategies.length,'成功')}
@@ -3048,7 +3048,9 @@ document.addEventListener('click',e=>{
   const st=e.target.closest('[data-strategy]');
   if(st){const id=st.dataset.strategy,s=state.strategies.find(x=>x.id===id);
     if(!s.enabled){alert('「'+s.name+'」尚未配置评分规则。正式版可在 strategies/ 目录新增策略模块并注册。');return}
-    state.strategy=id;renderStrategies();updateStrategyBar();setView('overview');applyEngine(s);return}
+    state.strategy=id;renderStrategies();updateStrategyBar();
+    if(s.layout==='folder'){window.location.href='/strategy/'+encodeURIComponent(s.dir||id)+'/index.html';return}
+    setView('overview');applyEngine(s);return}
   const so=e.target.closest('[data-sort]');
   if(so){const k=so.dataset.sort;state.sortDir=(state.sortKey===k&&state.sortDir<0)?1:-1;state.sortKey=k;renderTable();return}
   const tb=e.target.closest('#strategyTabs .tab');if(tb){setView(tb.dataset.view);return}
