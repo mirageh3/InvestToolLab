@@ -553,9 +553,14 @@ def discover_strategy_folders():
 
 @app.route("/api/strategies")
 def api_strategies():
-    """扫描策略：优先 strategies/<id>/strategy.json（子文件夹插件），
-    兼容旧式 strategies/*.json。返回已启用的策略定义，前端据此渲染侧栏。"""
-    items = []
+    """扫描策略：内置主策略 + strategies/<id>/strategy.json（子文件夹插件）
+    + 兼容旧式 strategies/*.json。返回全部策略定义，前端据此渲染侧栏。"""
+    # 内置主策略（三线-复式），home 为主程序页
+    items = [{
+        "id": "three-line", "name": "三线-复式", "icon": "三",
+        "desc": "评级70% + 振幅30%，三线挂单",
+        "enabled": True, "builtin": True, "_layout": "builtin", "home": "/",
+    }]
     seen = set()
     # 新式：每个策略一个子文件夹
     for sid, folder, obj in discover_strategy_folders():
