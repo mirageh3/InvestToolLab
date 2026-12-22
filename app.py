@@ -317,10 +317,21 @@ def save_snapshot(captured, rows, raw_classic, raw_web, cookie_on):
 
 def replace_bonds(rows, captured):
     normalized = [normalize(r.get("cell", {}), i + 1, captured) for i, r in enumerate(rows)]
-    cols = ",".join(FIELDS)
-    marks = ",".join("?" for _ in FIELDS)
+    # 重新采集只更新行情与基础字段；已算出的振幅分、已抓到的税后收益按代码保留，
+    # 避免刷新现价或强制抓取税后收益时把评分清空。
+    keep_cols = ("amplitude", "vol_score", "ytm_after_tax", "ytm_tax_at")
     with db() as conn:
+        old = {r["code"]: r for r in conn.execute(
+            "SELECT code, " + ",".join(keep_cols) + " FROM bonds").fetchall()}
+        for x in normalized:
+            prev = old.get(x["code"])
+            if prev:
+                for k in keep_cols:
+                    if prev[k] is not None:
+                        x[k] = prev[k]
         conn.execute("DELETE FROM bonds")
+        cols = ",".join(FIELDS)
+        marks = ",".join("?" for _ in FIELDS)
         conn.executemany(
             f"INSERT INTO bonds({cols}) VALUES({marks})",
             [tuple(x[k] for k in FIELDS) for x in normalized],
@@ -641,11 +652,13 @@ def api_status():
     with db() as conn:
         count = conn.execute("SELECT COUNT(*) AS c FROM bonds").fetchone()["c"]
         last = conn.execute("SELECT captured_at, record_count, cookie_on FROM snapshots ORDER BY id DESC LIMIT 1").fetchone()
+        last_ytm = cfg.get("last_ytm_refresh") or conn.execute("SELECT MAX(ytm_tax_at) AS m FROM bonds").fetchone()["m"]
     return jresp({
         "cookie_configured": bool(cookie),
         "cookie_masked": masked_cookie(cookie),
         "bond_count": count,
         "last_fetch": last["captured_at"] if last else None,
+        "last_ytm_refresh": last_ytm,
         "last_record_count": last["record_count"] if last else 0,
         "last_cookie_on": bool(last["cookie_on"]) if last else False,
         "login_url": JSL_PAGE,
@@ -847,6 +860,9 @@ def ytm_refresh_events(body):
     if not cookie:
         yield sse_event({"type": "error", "error": "未配置登录 Cookie。请先在「全部可转债」页自动登录或手动配置 Cookie。"})
         return
+    cfg = load_config()
+    cfg["last_ytm_refresh"] = now_str()
+    save_config(cfg)
     with db() as conn:
         where = ["(COALESCE(rating_score,0)*0.7 + COALESCE(vol_score,0)*0.3) >= ?"]
         args = [min_score]
@@ -861,7 +877,8 @@ def ytm_refresh_events(body):
     if limit > 0:
         targets = targets[:limit]
     yield sse_event({"type": "start", "total": len(targets), "total_scored": total_scored,
-                     "min_score": min_score})
+                     "min_score": min_score, "only_missing": only_missing,
+                     "started_at": cfg["last_ytm_refresh"]})
     success, failed, skipped = 0, [], []
     for i, t in enumerate(targets):
         status, val, reason = "fail", None, ""
@@ -890,7 +907,7 @@ def ytm_refresh_events(body):
     yield sse_event({"type": "done", "ok": True, "success": success, "failed": failed,
                      "skipped": skipped, "total": len(targets), "total_scored": total_scored,
                      "min_score": min_score, "captured_at": now_str(),
-                     "message": "税后收益抓取完成（仅评分≥%s）" % min_score})
+                     "message": "税后收益%s完成（仅评分≥%s）" % ("补缺抓取" if only_missing else "强制全部抓取", min_score)})
 
 
 @app.route("/api/ytm/refresh", methods=["POST"])
@@ -943,7 +960,7 @@ def score_refresh_events(body):
         status, amp, vs, reason = "fail", None, None, ""
         with db() as conn:
             cached_row = conn.execute(
-                "SELECT COUNT(*) c, MIN(captured_at) cap FROM price_series WHERE code=?", (sc,)
+                "SELECT COUNT(*) c, MAX(captured_at) cap FROM price_series WHERE code=?", (sc,)
             ).fetchone()
             has_today = cached_row["c"] > 0 and cached_row["cap"] and cached_row["cap"].startswith(today)
         try:

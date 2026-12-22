@@ -307,9 +307,11 @@ code{background:#f1f5f9;padding:1px 5px;border-radius:4px;font-size:12px;color:#
   </div>
   <div class="card">
     <div class="ch">到期税后收益 <span class="badge" id="ytmStatus">—</span>
-      <button class="btn sm primary" style="margin-left:auto" data-action="ytm-refresh">抓取税后收益（仅评分≥7）</button>
+      <span class="hint" id="ytmLastFetch" style="margin-left:auto">最近抓取：—</span>
+      <button class="btn sm" style="margin-left:8px" data-action="ytm-refresh">补缺抓取（仅评分≥7）</button>
+      <button class="btn sm primary" style="margin-left:6px" data-action="ytm-refresh-all">强制全部抓取（更新现价）</button>
     </div>
-    <div class="cb hint">目标价 = 现价 × ((1 + 当前到期税后收益) ÷ (1 + 目标收益率)) ^ 剩余年限。仅抓取<b>评分≥7</b>的标的（低评分无需三线计算，可大幅减少请求）。税后收益必须登录集思录详情页抓取，未抓取到的标的不显示三线价格，不使用税前收益替代。</div>
+    <div class="cb hint">目标价 = 现价 × ((1 + 当前到期税后收益) ÷ (1 + 目标收益率)) ^ 剩余年限。仅抓取<b>评分≥7</b>的标的（低评分无需三线计算，可大幅减少请求）。<b>补缺抓取</b>只抓尚未获取到的标的；<b>强制全部抓取</b>先重新采集集思录最新现价，再重抓全部评分≥7 标的的税后收益，使现价与三线价保持同一时点。税后收益必须登录集思录详情页抓取，未抓取到的标的不显示三线价格，不使用税前收益替代。</div>
     <div style="padding:0 14px 12px" id="ytmProgressWrap" hidden>
       <div class="fold-head" data-fold="ytmProgressBody" style="cursor:pointer;user-select:none;font-weight:600;font-size:12px;margin-bottom:5px">
         <span class="fold-arrow">▼</span> 抓取进度 <span class="badge" id="ytmProgressCount">0 / 0</span>
@@ -2489,14 +2491,26 @@ function renderYtmStatus(){
   const ok=scored.filter(r=>r.ytmAfterTax!=null).length;
   const el=$('#ytmStatus');if(el)el.textContent='评分≥7：已获取 '+ok+' / '+scored.length+' 只';
 }
-async function refreshYtm(){
-  const btn=$('[data-action="ytm-refresh"]');if(btn)btn.textContent='抓取中…';
+async function refreshYtm(forceAll){
+  forceAll=!!forceAll;
+  const btn=$('[data-action="ytm-refresh"]'),btnAll=$('[data-action="ytm-refresh-all"]');
   const wrap=$('#ytmProgressWrap'), list=$('#ytmProgress'), cnt=$('#ytmProgressCount');
+  if(btn)btn.disabled=true; if(btnAll)btnAll.disabled=true;
   if(wrap)wrap.hidden=false; if(list)list.innerHTML='';
+  const label=forceAll?'强制全部抓取':'补缺抓取';
   try{
-    const j=await streamPost('/api/ytm/refresh/stream',{only_missing:true,min_score:7},(o)=>{
+    if(forceAll){
+      if(btnAll)btnAll.textContent='刷新现价中…';
+      if(list)list.innerHTML='<div class="hint">正在重新采集集思录最新现价…</div>';
+      const fr=await fetch('/api/fetch',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+      const fj=await fr.json();
+      if(!fj.ok){alert('刷新现价失败：'+(fj.error||'网络异常')+'，已中止强制抓取。');return}
+      log('刷新现价（强制抓取前置）',fj.count,'成功');
+    }
+    if(btn)btn.textContent='抓取中…'; if(btnAll)btnAll.textContent='抓取中…';
+    const j=await streamPost('/api/ytm/refresh/stream',{only_missing:!forceAll,min_score:7},(o)=>{
       if(o.type==='start'){if(cnt)cnt.textContent='0 / '+o.total;
-        if(list)list.innerHTML='<div class="hint">共 '+o.total+' 只（评分≥'+o.min_score+'），抓取中…</div>';
+        if(list)list.innerHTML='<div class="hint">'+label+'：共 '+o.total+' 只（评分≥'+o.min_score+'），抓取中…</div>';
       }else if(o.type==='progress'){
         if(cnt)cnt.textContent=o.i+' / '+o.total;
         if(list){
@@ -2510,15 +2524,20 @@ async function refreshYtm(){
     // 无论 done 帧是否丢失，都刷新数据（后端已逐条写入）
     await refreshBondsQuiet();
     if(!j||!j.ok){
-      alert('抓取中断：'+((j&&j.error)||(j&&j._error)||'网络异常')+'。已完成的标的已入库并刷新，可稍后重试补齐。');
+      alert(label+'中断：'+((j&&j.error)||(j&&j._error)||'网络异常')+'。已完成的标的已入库并刷新，可稍后重试补齐。');
       return;
     }
-    log('抓取到期税后收益（评分≥7）',j.success,'成功'+(j.failed.length?' · 失败 '+j.failed.length:''));
+    log(label+'到期税后收益（评分≥7）',j.success,'成功'+(j.failed.length?' · 失败 '+j.failed.length:''));
     const skipN=(j.skipped||[]).length;
     const tail=j._synthesized?'\n（检测到网络中断，已按实际完成的 '+j.reached+' 条汇总并刷新页面数据；未完成的请稍后重试）':'';
-    alert('税后收益抓取完成：成功 '+j.success+' 只'+(skipN?'，无数据跳过 '+skipN+' 只':'')+'，失败 '+j.failed.length+' 只。'+tail+'\n失败明细见「导入/导出」页的抓取错误日志。');
+    alert('税后收益'+label+'完成：成功 '+j.success+' 只'+(skipN?'，无数据跳过 '+skipN+' 只':'')+'，失败 '+j.failed.length+' 只。'+tail+'\n失败明细见「导入/导出」页的抓取错误日志。');
   }catch(e){alert('请求失败：'+e.message)}
-  finally{if(btn)btn.textContent='抓取税后收益（仅评分≥7）';renderYtmStatus()}
+  finally{
+    if(btn){btn.disabled=false;btn.textContent='补缺抓取（仅评分≥7）'}
+    if(btnAll){btnAll.disabled=false;btnAll.textContent='强制全部抓取（更新现价）'}
+    renderYtmStatus();
+    try{renderDSStatus(await (await fetch('/api/status')).json())}catch(e){}
+  }
 }
 async function refreshBondsQuiet(){
   try{const pb=await (await fetch('/api/bonds')).json();useServerData(pb)}catch(e){}
@@ -2729,6 +2748,7 @@ function submitModal(){
 function renderDSStatus(st){
   $('#dsStatus').textContent=st.cookie_configured?('Cookie 已配置 '+st.cookie_masked):'未配置 Cookie（游客模式）';
   $('#dsDetail').textContent='最后采集 '+(st.last_fetch||'—')+' · 库存 '+st.bond_count+' 条 · 服务端 '+st.server_time;
+  const lf=$('#ytmLastFetch');if(lf)lf.textContent='最近抓取：'+(st.last_ytm_refresh||'—');
 }
 function renderDSConfig(j){
   $('#dsStatus').textContent=j.cookie_configured?('Cookie 已配置 '+j.cookie_masked):'未配置 Cookie（游客模式）';
@@ -2835,14 +2855,14 @@ async function refreshScores(){
       alert('重算中断：'+((j&&j.error)||(j&&j._error)||'网络异常')+'。已完成的部分已入库并刷新，可稍后重试补齐。');
       return;
     }
-    $('#scoreStatus').textContent='已更新 '+j.success+'/'+(j.total||'')+' 只'+(j.start_date?' · '+j.start_date+' 至 '+j.end_date:'');
-    log('重算价格分',j.success,'成功'+(j.failed.length?' · 失败 '+j.failed.length:''));
+    $('#scoreStatus').textContent='已更新 '+j.success+'/'+(j.total||'')+' 只'+(j.cached?' · 缓存 '+j.cached+' 只':'')+(j.start_date?' · '+j.start_date+' 至 '+j.end_date:'');
+    log('重算价格分',j.success,'成功'+(j.cached?' · 缓存 '+j.cached+' 只':'')+(j.failed.length?' · 失败 '+j.failed.length:''));
     const box=$('#scoreFail');
     if(box)box.innerHTML=j.failed.length?
       '<div class="alert-box"><b>评分计算失败 '+j.failed.length+' 只</b>：'+j.failed.join('、')+
       '<br>失败原因已写入错误日志，可到「导入 / 导出」页底部查看，或 <button class="btn sm" data-action="goto-errors">查看错误日志</button></div>':'';
     const tail=j._synthesized?'\n（检测到网络中断，已按实际完成的 '+j.reached+' 条汇总并刷新页面数据；未完成的请稍后重试）':'';
-    alert('评分重算完成：成功 '+j.success+' 只'+(j.failed.length?'，失败 '+j.failed.length+' 只（详见评分页红色提示与错误日志）':'')+tail);
+    alert('评分重算完成：成功 '+j.success+' 只'+(j.cached?'（缓存命中 '+j.cached+' 只，网络拉取 '+Math.max(0,(j.success||0)-(j.cached||0))+' 只）':'')+(j.failed.length?'，失败 '+j.failed.length+' 只（详见评分页红色提示与错误日志）':'')+tail);
   }catch(e){alert('请求失败：'+e.message);$('#scoreStatus').textContent='重算失败'}
 }
 async function startAutoLogin(){
@@ -3041,7 +3061,8 @@ document.addEventListener('click',e=>{
   else if(a==='save-params')saveParams();
   else if(a==='export-server')window.location.href='/api/export?format=csv';
   else if(a==='score-refresh')refreshScores();
-  else if(a==='ytm-refresh')refreshYtm();
+  else if(a==='ytm-refresh')refreshYtm(false);
+  else if(a==='ytm-refresh-all')refreshYtm(true);
   else if(a==='err-refresh')renderErrors();
   else if(a==='db-refresh')renderDbStats();
   else if(a==='db-clean')cleanDb();
