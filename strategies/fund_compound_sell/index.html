@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>基金复式卖出策略</title>
+<style>
+:root{--bg:#f5f6f8;--card:#fff;--line:#e5e7eb;--txt:#1f2937;--mut:#6b7280;--pri:#2563eb;--brand:#0d9488;--red:#dc2626;--redbg:#fee2e2;--grn:#16a34a;--org:#d97706}
+*{box-sizing:border-box}html,body{height:100%}body{margin:0;background:var(--bg);color:var(--txt);font:14px/1.5 -apple-system,"Microsoft YaHei",sans-serif;display:flex;flex-direction:column}
+.body{display:flex;flex:1;min-height:0}
+aside{width:216px;flex-shrink:0;background:#fff;border-right:1px solid var(--line);padding:15px 12px;overflow-y:auto;transition:width .18s,padding .18s}
+aside.collapsed{width:62px;padding:14px 8px}
+.side-head{display:flex;align-items:center;justify-content:space-between;padding:0 3px 8px 9px}
+aside.collapsed .side-head{justify-content:center;padding:0 0 10px}
+.sec-t{font-size:11px;color:var(--mut);font-weight:700;letter-spacing:1px;padding:0 9px;margin:8px 0 9px;text-transform:uppercase}
+.side-head .sec-t{margin:0;padding:0}
+.collapse-btn{border:1px solid var(--line);background:#fff;border-radius:6px;width:24px;height:24px;cursor:pointer;color:var(--mut);font-size:14px;line-height:1;display:grid;place-items:center;flex-shrink:0}
+.collapse-btn:hover{color:var(--brand);border-color:var(--brand)}
+.strat{display:flex;align-items:center;gap:9px;padding:10px;border-radius:8px;cursor:pointer;margin-bottom:4px;border:1px solid transparent}
+.strat:hover{background:#f8fafc}
+.strat.active{background:#f0fdfa;border-color:#ccfbf1}
+.strat .ic{width:26px;height:26px;border-radius:6px;background:#eef2ff;color:#4f46e5;display:grid;place-items:center;font-size:12px;font-weight:700;flex-shrink:0}
+.strat.active .ic{background:var(--brand);color:#fff}
+.strat .nm{font-weight:600;font-size:13px}.strat .ds{font-size:11px;color:var(--mut)}
+.tag{font-size:10px;padding:1px 6px;border-radius:4px;background:#f1f5f9;color:var(--mut);margin-left:auto}
+.tag.on{background:#dcfce7;color:#15803d}
+.divider{height:1px;background:var(--line);margin:14px 9px}
+aside.collapsed .sec-t,aside.collapsed .strat .txt,aside.collapsed .tag,aside.collapsed .divider{display:none}
+aside.collapsed .strat{justify-content:center;padding:9px 0}
+.side-foot{font-size:11px;color:var(--mut);padding:6px 9px}
+aside.collapsed .side-foot{display:none}
+header{background:#fff;border-bottom:1px solid var(--line);padding:12px 20px;display:flex;align-items:center;gap:12px}
+header h1{font-size:17px;margin:0}header .sub{color:var(--mut);font-size:12px}
+header a{color:var(--pri);text-decoration:none;margin-left:auto;font-size:13px}
+nav{display:flex;gap:4px;padding:0 20px;background:#fff;border-bottom:1px solid var(--line)}
+nav .tab{padding:10px 18px;cursor:pointer;border-bottom:2px solid transparent;font-size:13px;color:var(--mut)}
+nav .tab.active{color:var(--pri);border-bottom-color:var(--pri);font-weight:600}
+main{padding:16px 20px;max-width:1500px;margin:0 auto;flex:1;min-width:0;overflow-y:auto}
+.view{display:none}.view.active{display:block}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:14px 16px;margin-bottom:14px}
+.ch{display:flex;align-items:center;gap:8px;font-weight:600;margin-bottom:10px;flex-wrap:wrap}
+.badge{background:#eff6ff;color:var(--pri);font-size:11px;padding:2px 8px;border-radius:10px;font-weight:600}
+.hint{color:var(--mut);font-size:12px}
+.kpis{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+.kpi{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px 16px;min-width:150px;flex:1}
+.kpi .lb{color:var(--mut);font-size:12px}.kpi .v{font-size:22px;font-weight:700;margin:4px 0}.kpi .s{color:var(--mut);font-size:11px}
+button,.btn{border:1px solid var(--line);background:#fff;color:var(--txt);padding:5px 10px;border-radius:5px;cursor:pointer;font-size:12px}
+button:hover,.btn:hover{border-color:var(--pri);color:var(--pri)}
+.btn.primary{background:var(--pri);color:#fff;border-color:var(--pri)}.btn.primary:hover{background:#1d4ed8;color:#fff}
+.btn.danger{color:var(--red);border-color:#fecaca}.btn.sm{padding:3px 8px;font-size:11px}
+input,select{border:1px solid var(--line);border-radius:5px;padding:5px 8px;font-size:13px;background:#fff}
+input[type=number]{width:90px}
+table{width:100%;border-collapse:collapse;font-size:12px}
+th,td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
+th{background:#f9fafb;color:var(--mut);font-weight:600;position:sticky;top:0;z-index:1}
+td.num,th.num{text-align:right}
+tr.hit{background:var(--redbg)}tr.hit td{color:var(--red)}
+.tag{display:inline-block;font-size:11px;padding:1px 7px;border-radius:4px;background:#f1f5f9;color:var(--mut)}
+.tag.ok{background:#dcfce7;color:var(--grn)}.tag.warn{background:#fef3c7;color:var(--org)}.tag.err{background:var(--redbg);color:var(--red)}
+.src{font-size:10px;color:var(--mut);background:#f1f5f9;padding:1px 5px;border-radius:3px;margin-left:4px}
+a{color:var(--pri);text-decoration:none}
+.progress{font-size:11px;line-height:1.8;max-height:180px;overflow:auto;margin-top:8px}
+.addrow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.suggest{position:absolute;background:#fff;border:1px solid var(--line);border-radius:5px;z-index:20;max-height:240px;overflow:auto;box-shadow:0 4px 12px rgba(0,0,0,.1);min-width:320px}
+.suggest div{padding:6px 10px;cursor:pointer}.suggest div:hover{background:#eff6ff}
+.rel{position:relative}
+.modal-mask{display:none;position:fixed;inset:0;background:rgba(0,0,0,.4);z-index:50}
+.modal-mask.open{display:flex;align-items:center;justify-content:center}
+.modal{background:#fff;border-radius:8px;padding:20px;width:420px;max-width:92vw;max-height:86vh;overflow:auto}
+.modal h3{margin:0 0 14px}.fr{margin-bottom:10px}.fr label{display:block;color:var(--mut);font-size:12px;margin-bottom:3px}
+.ro{padding:5px 8px;background:#f9fafb;border-radius:5px;font-size:13px}
+.mact{display:flex;gap:8px;justify-content:flex-end;margin-top:16px}
+.scroll{max-height:460px;overflow:auto}
+</style>
+</head>
+<body>
+<header>
+  <h1>基金复式卖出策略</h1>
+  <span class="sub" id="subtitle">分批卖出 · 回撤逐档递减 · 日内/盘后双触发</span>
+  <a href="/">← 返回主服务</a>
+</header>
+<div class="body">
+<aside id="sidebar">
+  <div class="side-head">
+    <span class="sec-t">策略列表</span>
+    <button class="collapse-btn" id="collapseBtn" title="收缩菜单">«</button>
+  </div>
+  <div id="strategyList"></div>
+  <div class="divider"></div>
+  <div class="side-foot">点击左侧策略可切换；本策略高亮显示。</div>
+</aside>
+<main>
+<nav>
+  <div class="tab active" data-view="overview">策略总览</div>
+  <div class="tab" data-view="funds">基金净值获取和复式计算</div>
+  <div class="tab" data-view="params">参数设置</div>
+</nav>
+  <!-- 策略总览 -->
+  <section class="view active" id="view-overview">
+    <div class="kpis" id="kpis"></div>
+    <div class="card">
+      <div class="ch">全局参数 <span class="hint">保存后应用到全部基金并按新参数计算</span></div>
+      <div class="addrow" id="globalParams"></div>
+      <button class="btn primary" id="saveGlobal">保存全局参数并重算</button>
+    </div>
+    <div class="card">
+      <div class="ch">卖出信号 <span class="badge" id="signalCount">—</span></div>
+      <div class="hint">回撤到位仅高亮提示，需手动点卖出按钮记录；清仓后不再计算。</div>
+    </div>
+  </section>
+
+  <!-- 基金净值获取和复式计算 -->
+  <section class="view" id="view-funds">
+    <div class="card">
+      <div class="ch">添加基金 <span class="hint">输入代码或名称，从候选中选择</span></div>
+      <div class="addrow rel">
+        <input id="fundKey" placeholder="如 001810 或 易方达" style="min-width:260px" autocomplete="off">
+        <div class="suggest" id="suggestBox" style="display:none"></div>
+        <button class="btn primary" id="addFund">添加基金</button>
+      </div>
+    </div>
+    <div class="card">
+      <div class="ch">数据抓取
+        <button class="btn sm primary" id="fetchNav">抓取历史净值</button>
+        <button class="btn sm" id="fetchEst">抓取日内估值</button>
+        <span class="hint" id="fetchStatus"></span>
+      </div>
+      <div class="progress" id="fetchProgress"></div>
+    </div>
+    <div class="card">
+      <div class="ch">基金清单 <span class="badge" id="fundCount">—</span>
+        <input id="fundSearch" placeholder="搜索代码/名称" style="margin-left:auto">
+      </div>
+      <div class="scroll"><table id="fundTable"></table></div>
+    </div>
+    <div class="card">
+      <div class="ch">卖出记录 <span class="badge" id="sellCount">—</span></div>
+      <div class="scroll"><table id="sellTable"></table></div>
+    </div>
+    <div class="card">
+      <div class="ch">数据库状态 <span class="hint">仅可清理临时数据</span></div>
+      <div id="dbStats" class="hint"></div>
+      <div class="addrow" style="margin-top:8px">
+        <label><input type="checkbox" id="clrNav" checked> 历史净值</label>
+        <label><input type="checkbox" id="clrEst" checked> 日内估值</label>
+        <button class="btn sm danger" id="cleanDb">清理选中</button>
+        <button class="btn sm" id="refreshDb">刷新状态</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 参数设置 -->
+  <section class="view" id="view-params">
+    <div class="card">
+      <div class="ch">每支基金参数 <span class="hint">回撤参数与卖出比例可单独设置；保存后按新参数重算</span></div>
+      <div class="scroll"><table id="paramTable"></table></div>
+      <button class="btn primary" id="saveParams" style="margin-top:10px">保存全部参数并重算</button>
+    </div>
+  </section>
+</main>
+</div>
+
+<div class="modal-mask" id="mask"><div class="modal" id="modal"></div></div>
+<script src="app.js"></script>
+</body>
+</html>

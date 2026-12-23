@@ -1,0 +1,9 @@
+{
+  "id": "fund_compound_sell",
+  "name": "基金复式卖出",
+  "desc": "分批卖出 · 回撤逐档递减 · 日内与盘后双触发",
+  "icon": "基",
+  "enabled": true,
+  "engine": "engine",
+  "views": ["overview", "funds", "params"]
+}
