@@ -78,6 +78,9 @@
 | GET | `/api/strategies` | 扫描 strategies/ 子文件夹插件 + 旧式 json，返回已启用策略定义 |
 | POST | `/api/strategy/compute` | 通用计算：按 engine 动态加载模块并计算评分/三线/买点 |
 | POST | `/api/strategy/explain` | 通用溯源：调用引擎 explain() 返回计算过程 |
+| POST | `/api/strategy/<id>/<action>` | 插件自定义动作（如基金策略的 `funds`、`global_update`、`db_clean`） |
+| POST | `/api/strategy/<id>/stream/<action>` | 插件 SSE 流式动作（如 `nav_fetch`、`estimate_fetch`），事件 `start` / `progress` / `error` / `done` |
+| GET | `/strategy/<id>/<path>` | 插件独立页面与静态资源 |
 | POST | `/api/positions` | 买卖/持仓标记入库（GET 读取） |
 | GET | `/api/db/stats` | 各表行数、数据库体积与保留策略 |
 | POST | `/api/db/clean` | 清理临时数据表（持仓与快照禁止清理） |
@@ -97,6 +100,14 @@ cb_strategy_service/
 │  ├─ README.md            # 开发规范
 │  ├─ _template.json       # 策略模板（不加载）
 │  ├─ dual-low.json        # 双低轮动示例（enabled=false，首页不显示）
+│  ├─ _plugintest/         # v3 插件自检样例
+│  ├─ fund_compound_sell/  # 基金复式卖出策略（已启用）
+│  │  ├─ strategy.json     # 策略注册
+│  │  ├─ engine.py         # 回撤与信号计算
+│  │  ├─ routes.py         # 自定义接口与 SSE 抓取
+│  │  ├─ fund_db.py        # 数据层（fs_* 五张表）
+│  │  ├─ fund_source.py    # 净值/估值多源接口
+│  │  └─ index.html / app.js / README.md
 │  └─ engines/             # v2 算法模块
 │     └─ dual_low_v2.py    # 示例引擎
 └─ data/                   # 运行时自动生成
@@ -116,12 +127,20 @@ cb_strategy_service/
 | `fetch_errors` | 日志 | 保留最近 500 条 |
 | `amplitude_runs` | 计算日志 | 保留最近 100 条 |
 | `price_series` | 临时计算数据 | 历史行情按正股 × 交易日封顶，主键去重不重复增长 |
+| `fs_funds` / `fs_sells` / `fs_config` | 长期保存 | 基金复式卖出策略的清单、卖出记录与全局参数，禁止清理 |
+| `fs_nav` / `fs_estimate` | 可再生 | 历史净值与日内估值缓存，在策略页的数据库清理区可勾选清理 |
 
-接口 `GET /api/db/stats` 可查看各表行数、数据库体积与保留策略；「导入 / 导出」页的**数据库状态**卡片展示同样的信息，并可勾选清理临时数据表（采集快照、历史行情、抓取错误日志、评分计算日志）。`POST /api/db/clean` 采用白名单，`positions`（持仓）与 `bonds`（当前快照）禁止清理。
+接口 `GET /api/db/stats` 可查看各表行数、数据库体积与保留策略；「导入 / 导出」页的**数据库状态**卡片展示同样的信息，并可勾选清理临时数据表（采集快照、历史行情、抓取错误日志、评分计算日志）。`POST /api/db/clean` 采用白名单，`positions`（持仓）与 `bonds`（当前快照）禁止清理。基金复式卖出策略通过 `/api/strategy/fund_compound_sell/db_stats` 与 `db_clean` 单独管理 `fs_*` 表，白名单同样只放行 `fs_nav` / `fs_estimate`。
 
 ## 扩展策略
 
-**v3 子文件夹插件（当前方式）**：每个策略一个子文件夹，新增策略只放文件，**永不再改 app.py**。
+### 已内置策略摘要
+
+| 策略 | 标识 / 图标 | 页面结构 | 核心逻辑 | 数据源与存储 | 详细文档 |
+|---|---|---|---|---|---|
+| **基金复式卖出** | `fund_compound_sell` /「基」 | 策略总览 / 基金净值获取和复式计算 / 参数设置 | 买入标记后做逐档回撤：首档 **10%**、每档递减 **2%**、档位上限 **5**（每支基金与全局参数均可调）；**日内估值**与**盘后净值**两列独立计算、触发红色高亮，只提示不自动卖；手动点卖出记录**比例**（分数如 `1/3`）并按当日净值记录，卖出后重置基准日与档位；当日净值未出时允许先记卖出、事后按卖出日净值回填；已清仓停止计算；卖出与清仓记录均可改可删 | 基金清单手动输入代码/名称并联想入库；历史净值统一 **180 个交易日**，由 `f10/lsjz` 实时接口与 `pingzhongdata` 双源合并并缓存，逐行标注来源及可视化页面跳转；日内估值三级容错（天天基金新版 → dayfund.com.cn → 新浪），涨跌幅按源口径显示、缺失时按估值日前一交易日净值自算；数据存 `fs_funds` / `fs_nav` / `fs_estimate` / `fs_sells` / `fs_config` 五张表，共用 `data/cb_strategy.db` | `strategies/fund_compound_sell/README.md` |
+
+**v3 子文件夹插件（当前方式）**：每个策略一个子文件夹，新增策略只放文件，**永不再改 app.py**。新增插件时在本节摘要表追加一行即可。
 
 ```
 strategies/<策略id>/
