@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>红利类指数技术买卖点提示</title>
+<style>
+:root{--bg:#f5f6f8;--card:#fff;--line:#e5e7eb;--txt:#1f2937;--mut:#6b7280;--pri:#2563eb;--brand:#dc2626;--red:#dc2626;--redbg:#fee2e2;--grn:#16a34a;--grnbg:#dcfce7;--org:#d97706;--orgbg:#fef3c7}
+*{box-sizing:border-box}html,body{height:100%}body{margin:0;background:var(--bg);color:var(--txt);font:14px/1.5 -apple-system,"Microsoft YaHei",sans-serif;display:flex;flex-direction:column}
+.body{display:flex;flex:1;min-height:0}
+aside{width:216px;flex-shrink:0;background:#fff;border-right:1px solid var(--line);padding:15px 12px;overflow-y:auto;transition:width .18s,padding .18s}
+aside.collapsed{width:62px;padding:14px 8px}
+.side-head{display:flex;align-items:center;justify-content:space-between;padding:0 3px 8px 9px}
+aside.collapsed .side-head{justify-content:center;padding:0 0 10px}
+.sec-t{font-size:11px;color:var(--mut);font-weight:700;letter-spacing:1px;padding:0 9px;margin:8px 0 9px;text-transform:uppercase}
+.side-head .sec-t{margin:0;padding:0}
+.collapse-btn{border:1px solid var(--line);background:#fff;border-radius:6px;width:24px;height:24px;cursor:pointer;color:var(--mut);font-size:14px;line-height:1;display:grid;place-items:center;flex-shrink:0}
+.collapse-btn:hover{color:var(--brand);border-color:var(--brand)}
+.strat{display:flex;align-items:center;gap:9px;padding:10px;border-radius:8px;cursor:pointer;margin-bottom:4px;border:1px solid transparent}
+.strat:hover{background:#f8fafc}.strat.active{background:#fef2f2;border-color:#fecaca}
+.strat .ic{width:26px;height:26px;border-radius:6px;background:#eef2ff;color:#4f46e5;display:grid;place-items:center;font-size:12px;font-weight:700;flex-shrink:0}
+.strat.active .ic{background:var(--brand);color:#fff}
+.strat .nm{font-weight:600;font-size:13px}.strat .ds{font-size:11px;color:var(--mut)}
+.tag{display:inline-block;font-size:10px;padding:1px 6px;border-radius:4px;background:#f1f5f9;color:var(--mut);margin-left:auto}
+.tag.on{background:#dcfce7;color:#15803d}
+.divider{height:1px;background:var(--line);margin:14px 9px}
+aside.collapsed .sec-t,aside.collapsed .strat .txt,aside.collapsed .tag,aside.collapsed .divider{display:none}
+aside.collapsed .strat{justify-content:center;padding:9px 0}
+.side-foot{font-size:11px;color:var(--mut);padding:6px 9px}
+aside.collapsed .side-foot{display:none}
+header{background:#fff;border-bottom:1px solid var(--line);padding:12px 20px;display:flex;align-items:center;gap:12px}
+header h1{font-size:17px;margin:0}header .sub{color:var(--mut);font-size:12px}
+header a{color:var(--pri);text-decoration:none;margin-left:auto;font-size:13px}
+nav{display:flex;gap:4px;padding:0 20px;background:#fff;border-bottom:1px solid var(--line)}
+nav .tab{padding:10px 18px;cursor:pointer;border-bottom:2px solid transparent;font-size:13px;color:var(--mut)}
+nav .tab.active{color:var(--pri);border-bottom-color:var(--pri);font-weight:600}
+main{padding:16px 20px;max-width:1600px;margin:0 auto;flex:1;min-width:0;overflow-y:auto;width:100%}
+.view{display:none}.view.active{display:block}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:14px 16px;margin-bottom:14px}
+.ch{display:flex;align-items:center;gap:8px;font-weight:600;margin-bottom:10px;flex-wrap:wrap}
+.badge{background:#eff6ff;color:var(--pri);font-size:11px;padding:2px 8px;border-radius:10px;font-weight:600}
+.hint{color:var(--mut);font-size:12px;font-weight:400}
+.kpis{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+.kpi{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px 16px;min-width:150px;flex:1}
+.kpi .lb{color:var(--mut);font-size:12px}.kpi .v{font-size:22px;font-weight:700;margin:4px 0}.kpi .s{color:var(--mut);font-size:11px}
+button,.btn{border:1px solid var(--line);background:#fff;color:var(--txt);padding:5px 10px;border-radius:5px;cursor:pointer;font-size:12px}
+button:hover,.btn:hover{border-color:var(--pri);color:var(--pri)}
+.btn.primary{background:var(--pri);color:#fff;border-color:var(--pri)}.btn.primary:hover{background:#1d4ed8;color:#fff}
+.btn.danger{color:var(--red);border-color:#fecaca}.btn.sm{padding:3px 8px;font-size:11px}
+input,select{border:1px solid var(--line);border-radius:5px;padding:5px 8px;font-size:13px;background:#fff}
+input[type=number]{width:90px}
+table{width:100%;border-collapse:collapse;font-size:12px}
+th,td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
+th{background:#f9fafb;color:var(--mut);font-weight:600;position:sticky;top:0;z-index:1}
+td.num,th.num{text-align:right}
+tr.hit-buy{background:#f0fdf4}tr.hit-buy .hit{color:var(--grn);font-weight:700}
+tr.hit-sell{background:#fef2f2}tr.hit-sell .hit{color:var(--red);font-weight:700}
+.tag.ok{background:#dcfce7;color:var(--grn)}.tag.warn{background:#fef3c7;color:var(--org)}.tag.err{background:#fee2e2;color:var(--red)}
+.src{font-size:10px;color:var(--mut);background:#f1f5f9;padding:1px 5px;border-radius:3px;margin-left:4px}
+a{color:var(--pri);text-decoration:none}a:hover{text-decoration:underline}
+.progress{font-size:11px;line-height:1.8;max-height:180px;overflow:auto;margin-top:8px}
+.addrow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.suggest{position:absolute;background:#fff;border:1px solid var(--line);border-radius:5px;z-index:20;max-height:240px;overflow:auto;box-shadow:0 4px 12px rgba(0,0,0,.1);min-width:320px}
+.suggest div{padding:6px 10px;cursor:pointer}.suggest div:hover{background:#eff6ff}
+.rel{position:relative}
+.scroll{max-height:520px;overflow:auto}
+.chartbox{position:relative;width:100%;overflow:hidden;border:1px solid var(--line);border-radius:6px;background:#fff}
+canvas{display:block;width:100%;height:420px;cursor:crosshair}
+#tooltip{position:absolute;display:none;pointer-events:none;background:rgba(17,24,39,.92);color:#fff;font-size:11px;padding:6px 9px;border-radius:5px;line-height:1.6;z-index:10;white-space:nowrap}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:11px;color:var(--mut);margin-top:8px;align-items:center}
+.legend i{display:inline-block;width:12px;height:3px;vertical-align:middle;margin-right:4px;border-radius:2px}
+.paramrow{display:flex;gap:8px;align-items:center;margin-bottom:8px;padding:8px;background:#f9fafb;border-radius:6px}
+.explain{font:12px/1.7 Consolas,Monaco,monospace;background:#f9fafb;border:1px solid var(--line);border-radius:6px;padding:10px;white-space:pre-wrap;color:#374151}
+</style>
+</head>
+<body>
+<header>
+  <h1>红利类指数技术买卖点提示</h1>
+  <span class="sub" id="subtitle">周线 144 / 175 / 350 · 买点跌破均线 · 卖点涨超阈值</span>
+  <a href="/">← 返回主服务</a>
+</header>
+<div class="body">
+<aside id="sidebar">
+  <div class="side-head">
+    <span class="sec-t">策略列表</span>
+    <button class="collapse-btn" id="collapseBtn" title="收缩菜单">«</button>
+  </div>
+  <div id="strategyList"></div>
+  <div class="divider"></div>
+  <div class="side-foot">点击左侧策略可切换；本策略高亮显示。</div>
+</aside>
+<main>
+<nav>
+  <div class="tab active" data-view="overview">策略总览</div>
+  <div class="tab" data-view="detail">指数详情</div>
+  <div class="tab" data-view="params">参数调整</div>
+</nav>
+
+<!-- 策略总览 -->
+<section class="view active" id="view-overview">
+  <div class="kpis" id="kpis"></div>
+  <div class="card">
+    <div class="ch">添加跟踪指数 <span class="hint">输入代码或名称，从候选中选择；清单默认留空</span></div>
+    <div class="addrow rel">
+      <input id="idxKey" placeholder="如 000922 或 中证红利" style="min-width:280px" autocomplete="off">
+      <button class="btn primary" id="addIdx">添加并抓取</button>
+      <button class="btn" id="loadDefaults">一键载入 10 只红利指数</button>
+      <span class="hint" id="addMsg"></span>
+      <div class="suggest" id="suggestBox" style="display:none"></div>
+    </div>
+  </div>
+  <div class="card">
+    <div class="ch">数据抓取 <span class="hint" id="phaseHint"></span></div>
+    <div class="addrow">
+      <button class="btn primary" id="fetchKline">抓取历史K线（增量）</button>
+      <button class="btn" id="forceKline">强制全量重抓</button>
+      <button class="btn" id="refreshQuotes">刷新现价</button>
+      <span class="hint" id="fetchStatus"></span>
+    </div>
+    <div class="progress" id="fetchProgress"></div>
+  </div>
+  <div class="card">
+    <div class="ch">均线买卖点总览 <span class="badge" id="idxCount">0</span>
+      <span class="hint">点击指数名称进入详情；买点触发浅绿、卖点触发浅红</span></div>
+    <div class="scroll"><table id="overviewTable"></table></div>
+  </div>
+</section>
+
+<!-- 指数详情 -->
+<section class="view" id="view-detail">
+  <div class="card">
+    <div class="ch">
+      <span>指数详情</span>
+      <select id="detailSelect" style="min-width:220px"></select>
+      <span id="detailPrice" class="hint"></span>
+      <a id="detailQuote" target="_blank" rel="noopener">行情页 ↗</a>
+      <a id="detailOfficial" target="_blank" rel="noopener">中证官网 ↗</a>
+    </div>
+    <div class="addrow" style="margin-bottom:8px">
+      <span class="hint">显示周数：</span>
+      <select id="chartWeeks"><option value="60">近 60 周</option><option value="120" selected>近 120 周</option><option value="250">近 250 周</option><option value="9999">全部</option></select>
+      <label class="hint"><input type="checkbox" id="showMa" checked> 均线实线（买点线）</label>
+      <label class="hint"><input type="checkbox" id="showLines" checked> 历史卖点虚线</label>
+      <label class="hint"><input type="checkbox" id="showMarkers" checked> 历史买卖点标注</label>
+      <span class="hint" id="detailSource"></span>
+    </div>
+    <div class="chartbox"><canvas id="chart"></canvas><div id="tooltip"></div></div>
+    <div class="legend" id="legend"></div>
+  </div>
+  <div class="card">
+    <div class="ch">各档买卖点达成情况 <span class="badge" id="detailTrig"></span></div>
+    <div class="scroll"><table id="detailTable"></table></div>
+  </div>
+  <div class="card">
+    <div class="ch">计算溯源 <span class="hint">周线 SMA 含当周运行值，口径与盘中周线一致</span></div>
+    <div class="explain" id="detailExplain"></div>
+  </div>
+</section>
+
+<!-- 参数调整 -->
+<section class="view" id="view-params">
+  <div class="card">
+    <div class="ch">均线周期与卖出阈值 <span class="hint">默认 144/175/350 周，卖点依次为 +12.5% / +15% / +30%，最多 5 档</span></div>
+    <div id="paramRows"></div>
+    <div class="addrow" style="margin-top:10px">
+      <button class="btn" id="addTier">+ 增加一档</button>
+      <button class="btn primary" id="saveParams">保存参数并立即重算</button>
+      <span class="hint" id="paramMsg"></span>
+    </div>
+  </div>
+  <div class="card">
+    <div class="ch">价格口径 <span class="hint">交易时段用日内实时价，非交易时段用最新收盘价</span></div>
+    <div class="addrow">
+      <label class="hint"><input type="checkbox" id="optRealtime"> 交易时段使用实时价</label>
+      <span class="hint">实时价偏离校验阈值：</span><input type="number" id="optMaxDev" min="1" max="50" step="1"> <span class="hint">%（超阈值判为异常并忽略）</span>
+      <span class="hint">图表默认周数：</span><input type="number" id="optChartWeeks" min="20" max="400" step="10">
+    </div>
+  </div>
+  <div class="card">
+    <div class="ch">数据源说明 <span class="hint" id="sourcePhase"></span></div>
+    <table id="sourceTable"></table>
+  </div>
+  <div class="card">
+    <div class="ch">数据库状态与清理 <span class="hint">仅历史K线缓存可清理，跟踪清单与参数长期保留</span></div>
+    <div class="addrow" id="dbStats"></div>
+    <div class="addrow" style="margin-top:10px">
+      <button class="btn danger" id="cleanKline">清理历史K线缓存</button>
+      <button class="btn" id="refreshDb">刷新状态</button>
+    </div>
+  </div>
+</section>
+</main>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

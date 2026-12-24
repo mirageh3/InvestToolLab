@@ -1,0 +1,9 @@
+{
+  "id": "dividend_tech_signal",
+  "name": "红利类指数技术买卖点",
+  "desc": "周线均线 · 三档买点卖点 · 日内与收盘双口径",
+  "icon": "红",
+  "enabled": true,
+  "engine": "dts_engine",
+  "views": ["overview", "detail", "params"]
+}

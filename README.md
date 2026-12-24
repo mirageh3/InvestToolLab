@@ -108,6 +108,13 @@ cb_strategy_service/
 │  │  ├─ fund_db.py        # 数据层（fs_* 五张表）
 │  │  ├─ fund_source.py    # 净值/估值多源接口
 │  │  └─ index.html / app.js / README.md
+│  ├─ dividend_tech_signal/ # 红利类指数技术买卖点策略（已启用）
+│  │  ├─ strategy.json     # 策略注册
+│  │  ├─ dts_engine.py     # 周线均线与买卖点计算
+│  │  ├─ routes.py         # 自定义接口与 SSE 抓取
+│  │  ├─ dts_db.py         # 数据层（dts_* 四张表）
+│  │  ├─ dts_source.py     # 指数K线/实时价多源接口
+│  │  └─ index.html / app.js / README.md
 │  └─ engines/             # v2 算法模块
 │     └─ dual_low_v2.py    # 示例引擎
 └─ data/                   # 运行时自动生成
@@ -129,8 +136,10 @@ cb_strategy_service/
 | `price_series` | 临时计算数据 | 历史行情按正股 × 交易日封顶，主键去重不重复增长 |
 | `fs_funds` / `fs_sells` / `fs_config` | 长期保存 | 基金复式卖出策略的清单、卖出记录与全局参数，禁止清理 |
 | `fs_nav` / `fs_estimate` | 可再生 | 历史净值与日内估值缓存，在策略页的数据库清理区可勾选清理 |
+| `dts_indices` / `dts_config` | 长期保存 | 红利类指数跟踪清单与均线参数，禁止清理 |
+| `dts_kline` / `dts_quote` | 可再生 | 指数历史日K与当日现价缓存，在策略页的数据库清理区可勾选清理 |
 
-接口 `GET /api/db/stats` 可查看各表行数、数据库体积与保留策略；「导入 / 导出」页的**数据库状态**卡片展示同样的信息，并可勾选清理临时数据表（采集快照、历史行情、抓取错误日志、评分计算日志）。`POST /api/db/clean` 采用白名单，`positions`（持仓）与 `bonds`（当前快照）禁止清理。基金复式卖出策略通过 `/api/strategy/fund_compound_sell/db_stats` 与 `db_clean` 单独管理 `fs_*` 表，白名单同样只放行 `fs_nav` / `fs_estimate`。
+接口 `GET /api/db/stats` 可查看各表行数、数据库体积与保留策略；「导入 / 导出」页的**数据库状态**卡片展示同样的信息，并可勾选清理临时数据表（采集快照、历史行情、抓取错误日志、评分计算日志）。`POST /api/db/clean` 采用白名单，`positions`（持仓）与 `bonds`（当前快照）禁止清理。基金复式卖出策略通过 `/api/strategy/fund_compound_sell/db_stats` 与 `db_clean` 单独管理 `fs_*` 表（白名单 `fs_nav` / `fs_estimate`）；红利类指数技术买卖点策略通过 `/api/strategy/dividend_tech_signal/db_stats` 与 `db_clean` 管理 `dts_*` 表（白名单 `dts_kline` / `dts_quote`）。
 
 ## 扩展策略
 
@@ -139,6 +148,7 @@ cb_strategy_service/
 | 策略 | 标识 / 图标 | 页面结构 | 核心逻辑 | 数据源与存储 | 详细文档 |
 |---|---|---|---|---|---|
 | **基金复式卖出** | `fund_compound_sell` /「基」 | 策略总览 / 基金净值获取和复式计算 / 参数设置 | 买入标记后做逐档回撤：首档 **10%**、每档递减 **2%**、档位上限 **5**（每支基金与全局参数均可调）；**日内估值**与**盘后净值**两列独立计算、触发红色高亮，只提示不自动卖；手动点卖出记录**比例**（分数如 `1/3`）并按当日净值记录，卖出后重置基准日与档位；当日净值未出时允许先记卖出、事后按卖出日净值回填；已清仓停止计算；卖出与清仓记录均可改可删 | 基金清单手动输入代码/名称并联想入库；历史净值统一 **180 个交易日**，由 `f10/lsjz` 实时接口与 `pingzhongdata` 双源合并并缓存，逐行标注来源及可视化页面跳转；日内估值三级容错（天天基金新版 → dayfund.com.cn → 新浪），涨跌幅按源口径显示、缺失时按估值日前一交易日净值自算；数据存 `fs_funds` / `fs_nav` / `fs_estimate` / `fs_sells` / `fs_config` 五张表，共用 `data/cb_strategy.db` | `strategies/fund_compound_sell/README.md` |
+| **红利类指数技术买卖点** | `dividend_tech_signal` /「红」 | 策略总览 / 指数详情 / 参数调整 | 跟踪指数清单手动添加（默认留空，可一键载入 10 只红利指数）；买点＝现价跌破 **144/175/350 周均线**，卖点＝现价涨超均线 ×(1+**12.5%/15%/30%**)，档位与阈值可在参数调整页增删（最多 5 档）；总览表格展示各档买/卖点线、距达成涨跌幅（正红负绿）与达成情况，点击指数进详情查看 K 线走势、均线实线（买点线）、历史卖点虚线与▲/▼触发标注；首屏读本地缓存秒开，实时价后台静默刷新 | 历史日K以东财 `push2his` 按 3 年分段拉取为主、中证官网补 350 周预热、腾讯/新浪日K按市场兜底；现价东财批量 `ulist.np/get` 优先，叠加逐只实时与日K运行值、当日现价缓存三层容错；交易时段用日内实时价、其余用收盘价；支持中证 000/930/932/H 系、深证 399 系、国证 980 系与恒生 HSH 系；数据存 `dts_indices` / `dts_kline` / `dts_quote` / `dts_config` 四张表，共用 `data/cb_strategy.db` | `strategies/dividend_tech_signal/README.md` |
 
 **v3 子文件夹插件（当前方式）**：每个策略一个子文件夹，新增策略只放文件，**永不再改 app.py**。新增插件时在本节摘要表追加一行即可。
 
@@ -149,6 +159,8 @@ strategies/<策略id>/
 ├─ routes.py       自定义接口（可选）：handle(action,body,ctx) / stream(action,body,ctx)
 └─ index.html      独立页面（可选），另有 css/js 等资源直接放同目录
 ```
+
+> 多个插件并存时，模块名必须唯一：不要用裸 `import engine`（会被其他插件的 `engine.py` 占用 `sys.modules["engine"]`），建议引擎文件带策略前缀（如 `dts_engine.py`），并在 `routes.py` 中用 `importlib.util.spec_from_file_location` 以唯一模块名加载。
 
 通用路由：`/api/strategy/<id>/<action>`（动作）、`/api/strategy/<id>/stream/<action>`（SSE 流式）、`/strategy/<id>/<path>`（静态页面）。下划线开头的文件夹视为模板不加载；`strategies/_plugintest/` 是含全部四类实现的自检样例，可复制为新策略起点。
 
