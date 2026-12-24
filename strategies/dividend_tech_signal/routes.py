@@ -252,7 +252,15 @@ def _fetch_one(ctx, code, force=False):
         if tx:
             cached.update(dts_source.clean_rows(tx))
             srcs.append("腾讯日K(%d)" % len(tx))
-    # 国证 980 系：东财不可达时用新浪日K兜底
+    # 国证 980/399 系：国证官网日K（权威全历史，实测 980092 共 3394 条，350 周预热充足）
+    if code.startswith(("980", "399")) and len(cached) < 1800:
+        cn = dts_source.fetch_kline_cnindex(code)
+        if cn:
+            before = len(cached)
+            cached.update(dts_source.clean_rows(cn))
+            if len(cached) > before:
+                srcs.append("国证官网(+%d)" % (len(cached) - before))
+    # 国证 980 系：东财与官网均不可达时用新浪日K兜底
     if (not cached or len(cached) < 200) and code.startswith("980"):
         sn = dts_source.fetch_kline_sina(code)
         if sn:
@@ -266,7 +274,7 @@ def _fetch_one(ctx, code, force=False):
     cutoff = (datetime.date.today() - datetime.timedelta(days=15)).strftime("%Y%m%d")
     stale = (not latest_cached) or latest_cached < cutoff
     need_official = (not code.upper().startswith("HSH")
-                     and not code.startswith("980")
+                     and not code.startswith(("980", "399"))
                      and (force or len(cached) < 1800 or stale)
                      and (not cached or min(cached) > "20150101"))
     if need_official:

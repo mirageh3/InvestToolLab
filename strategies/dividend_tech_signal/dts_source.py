@@ -206,6 +206,54 @@ def fetch_kline_tencent(code, count=2000):
         return {}
 
 
+def fetch_kline_cnindex(code, start="20050101", end=None):
+    """国证指数官网历史日K（权威全历史，980092 实测 3394 条，2012-12 起）。
+
+    item: [timestamp,current,high,open,low,close,...]，索引 5 为收盘价。
+    返回 {YYYYMMDD: close}。
+    """
+    c = normalize_code(code)
+    if not c.startswith(("980", "399")):
+        return {}
+    end = end or now_bjt().strftime("%Y%m%d")
+    url = ("https://www.cnindex.com.cn/market/market/getIndexDailyData?"
+           "indexCode=%s&startDate=%s&endDate=%s" % (c, start, end))
+    try:
+        d = json.loads(_http(url, timeout=15,
+                             referer="https://www.cnindex.com.cn/")).get("data") or {}
+        arr = d.get("data") or []
+        out = {}
+        for r in arr:
+            if len(r) < 6 or r[0] in (None, "") or r[5] in (None, ""):
+                continue
+            dt = datetime.datetime.fromtimestamp(float(r[0]) / 1000.0 + 8 * 3600,
+                                                 datetime.timezone.utc)
+            out[dt.strftime("%Y%m%d")] = float(r[5])
+        return out
+    except Exception:
+        return {}
+
+
+def fetch_realtime_cnindex(code):
+    """国证指数官网实时价，返回 (px, source, note) 或 (None, '', '')。"""
+    c = normalize_code(code)
+    if not c.startswith(("980", "399")):
+        return None, "", ""
+    try:
+        url = ("https://www.cnindex.com.cn/market/market/getIndexLatestRealTimeData?"
+               "indexCode=" + c)
+        d = json.loads(_http(url, timeout=9,
+                             referer="https://www.cnindex.com.cn/")).get("data") or {}
+        arr = d.get("data") or []
+        if arr and len(arr[0]) >= 2 and arr[0][1] not in (None, 0, ""):
+            dt = datetime.datetime.fromtimestamp(float(arr[0][0]) / 1000.0 + 8 * 3600,
+                                                 datetime.timezone.utc)
+            return float(arr[0][1]), "国证官网实时", dt.strftime("%H:%M")
+    except Exception:
+        pass
+    return None, "", ""
+
+
 def fetch_kline_sina(code):
     """新浪日K备用源：实测覆盖国证 980 系（如 980092 约 486 条），返回 {YYYYMMDD: close}。"""
     c = normalize_code(code)
@@ -291,6 +339,11 @@ def fetch_realtime(code, last_close=None, max_dev=0.15, fallback_kline=True):
             return px, "东财网页实时", now_bjt().strftime("%H:%M")
         except Exception:
             continue
+    # 国证 980/399 系：国证官网实时价兜底
+    if c.startswith(("980", "399")):
+        px, src, tm = fetch_realtime_cnindex(c)
+        if px is not None:
+            return px, src, tm
     # 兜底：东财日K当日运行值（盘中与行情页同步，收盘后即当日收盘）
     if fallback_kline:
         start = (now_bjt() - datetime.timedelta(days=12)).strftime("%Y%m%d")
