@@ -211,7 +211,7 @@ code{background:#f1f5f9;padding:1px 5px;border-radius:4px;font-size:12px;color:#
   <div class="card">
     <div class="ch">策略说明 <span class="badge">来自原工作簿「策略说明」工作表</span></div>
     <div class="cb">
-      <div class="rule"><b>三线-复式</b>取 jsl 转债数据-定制版，强制分散；转债评级 70% + 波动率 30%，筛选综合评分不低于 7 分作为标的。</div>
+      <div class="rule"><b>三线-复式</b>取 jsl 转债数据-定制版，强制分散；转债评级 70% + 波动率 30%（<span id="strategyVolDesc">正股近3年区间极差分档</span>），筛选综合评分不低于 7 分作为标的。</div>
       <div class="rule">三线按<b>目标到期税后收益率</b>分档：评分 <b>≥8.5</b> → <b>1% / 3% / 5%</b>　·　<b>≥8</b> → <b>2% / 4% / 6%</b>　·　<b>≥7.5</b> → <b>2.5% / 4.5% / 6.5%</b>　·　<b>≥7</b> → <b>4% / 6% / 8%</b></div>
       <div class="rule">三线目标价（复利）= 现价 × ((1 + 当前到期税后收益) / (1 + 目标收益率)) ^ 剩余年限；税后收益需登录集思录详情页抓取，不使用税前收益。合计 <b>20</b> 个转债，按 <b>3 : 4 : 3</b> 分配三线。</div>
     </div>
@@ -255,13 +255,13 @@ code{background:#f1f5f9;padding:1px 5px;border-radius:4px;font-size:12px;color:#
 </section>
 
 <section class="view" id="view-scoring">
-  <div class="head"><h2>评分计算</h2><span class="hint">价格分来自正股近 3 年收盘价，安全分来自评级；历史收盘价入库可追溯</span></div>
+  <div class="head"><h2>评分计算</h2><span class="hint" id="scoreHeadHint">价格分来自正股近 3 年收盘价，安全分来自评级；历史收盘价入库可追溯</span></div>
   <div class="card">
     <div class="ch">评分数据源 <span class="badge" id="scoreStatus">—</span>
       <span class="badge" id="scoreLastCalc" style="margin-left:8px">最后计算时间：—</span>
     </div>
     <div class="cb" style="display:flex;gap:9px;align-items:center;flex-wrap:wrap">
-      <span class="hint">价格分 = (区间最高收盘价 − 最低收盘价) / 最低收盘价，按 0.6 / 1 / 2 / 3 / 5 分档；安全分 = 评级；加权 70% + 30%</span>
+      <span class="hint" id="scoreFormulaHint">价格分 = (区间最高收盘价 − 最低收盘价) / 最低收盘价，按 0.6 / 1 / 2 / 3 / 5 分档；安全分 = 评级；加权 70% + 30%</span>
       <div class="spacer"></div>
       <button class="btn sm primary" data-action="score-refresh">重算价格分（抓搜狐行情）</button>
     </div>
@@ -276,8 +276,8 @@ code{background:#f1f5f9;padding:1px 5px;border-radius:4px;font-size:12px;color:#
   <div id="scoreFail"></div>
   <div class="grid4">
     <div class="rule-box"><b>评级分档（安全）</b>AAA=10 · AA+=9 · AA=8 · AA−=7 · A+=6 · A=4 · A−=2 · 其他=0</div>
-    <div class="rule-box"><b>振幅分档（波动）</b>&gt;5→10 · &gt;3→8 · &gt;2→6 · &gt;1→4 · &gt;0.6→2 · 其余=0</div>
-    <div class="rule-box"><b>综合分公式</b>评级分 × <span id="wT1">0.70</span> + 振幅分 × <span id="wT2">0.30</span></div>
+    <div class="rule-box" id="volRuleBox"><b>振幅分档（波动）</b>&gt;5→10 · &gt;3→8 · &gt;2→6 · &gt;1→4 · &gt;0.6→2 · 其余=0</div>
+    <div class="rule-box"><b>综合分公式</b>评级分 × <span id="wT1">0.70</span> + 价格分 × <span id="wT2">0.30</span></div>
     <div class="rule-box"><b>入选条件</b>综合分 ≥ <span id="thT">7</span> 分，按评分降序进入候选清单</div>
   </div>
   <div class="card">
@@ -455,11 +455,11 @@ code{background:#f1f5f9;padding:1px 5px;border-radius:4px;font-size:12px;color:#
    },
    {
     "name": "搜狐历史行情 q.stock.sohu.com/hisHq",
-    "covers": "正股近3年日线，用于计算振幅",
+    "covers": "正股近3年日线，用于计算价格分（极差或年化波动率）",
     "sheet": "数据源-jsl!AE列"
    }
   ],
-  "formula": "综合分 = 评级分 × 0.7 + 振幅分 × 0.3（原表 AF/AH 列公式）",
+  "formula": "综合分 = 评级分 × 0.7 + 价格分 × 0.3（价格分算法可在参数设置中切换）",
   "note": "演示数据，直接取自用户工作簿导出的原始 CSV，未做人工修改"
  },
  "rows": [
@@ -1914,11 +1914,12 @@ const DEFAULT_HIDDEN=['bond_py','stock_py','sw_cd','market_cd','btype','t_flag',
 const state={
   strategy:'three-line',
   strategies:[
-    {id:'three-line',name:'三线-复式',desc:'评级70% + 振幅30%，三线挂单',enabled:true,ic:'三',builtin:true}
+    {id:'three-line',name:'三线-复式',desc:'评级70% + 波动30%，三线挂单',enabled:true,ic:'三',builtin:true}
   ],
   rows:DATA.rows.map(r=>Object.assign({},r)),
   meta:Object.assign({},DATA.meta),
-  params:{wRating:0.7,wVol:0.3,threshold:7,
+  params:{wRating:0.7,wVol:0.3,threshold:7,volAlgo:'amplitude',
+    ampThresholds:[0.6,1,2,3,5],volBandPct:10,volScoreMax:10,volScoreMin:1,
     tiers:[
       {min:8.5,rates:[1,3,5],cls:'l1',label:'≥8.5'},
       {min:8,rates:[2,4,6],cls:'l2',label:'≥8'},
@@ -2102,7 +2103,8 @@ function renderDist(){
 function renderScoring(){
   const all=state.rows.slice().sort((a,b)=>score(b)-score(a)),rows=matchSearch(all,'scoring');
   $('#scoreCount').textContent='共 '+all.length+' 条'+(rows.length!==all.length?' · 筛出 '+rows.length+' 条':'');
-  let h='<thead><tr><th>代码</th><th>名称</th><th>评级</th><th class="num">评级分</th><th class="num">振幅%</th><th class="num">振幅分</th><th>加权过程</th><th class="num">综合分</th><th>状态</th><th></th></tr></thead><tbody>';
+  const ann=state.params.volAlgo==='ann_vol';
+  let h='<thead><tr><th>代码</th><th>名称</th><th>评级</th><th class="num">评级分</th><th class="num">'+(ann?'年化波动率%':'振幅%')+'</th><th class="num">价格分</th><th>加权过程</th><th class="num">综合分</th><th>状态</th><th></th></tr></thead><tbody>';
   rows.forEach(r=>{
     const s=score(r),ok=s>=state.params.threshold;
     h+='<tr><td><b>'+r.code+'</b></td><td>'+r.name+'</td><td><span class="rating">'+r.rating+'</span></td>'+
@@ -2176,13 +2178,63 @@ function renderCompound(){
   });
   $('#compoundTable').innerHTML=h2+'</tbody>';
 }
+function ampRuleDesc(){
+  const ts=state.params.ampThresholds||[0.6,1,2,3,5];
+  return ts.map((t,i)=>'>'+t+'→'+((i+1)*2)).join(' · ')+' · 其余=0';
+}
+function annRuleDesc(){
+  const p=state.params;
+  return '每 '+(p.volBandPct||10)+'% 一档，从 '+p.volScoreMax+' 分每档递减 1 分至 '+p.volScoreMin+' 分';
+}
+function volAlgoDesc(){
+  const p=state.params;
+  return p.volAlgo==='ann_vol'
+    ? '正股近3年年化波动率（对数收益标准差×√242），全量计算后按分位数排名：'+annRuleDesc()
+    : '正股近3年区间极差 =（最高收盘−最低收盘）/最低收盘，分档：'+ampRuleDesc();
+}
+function applyVolAlgoUI(){
+  const ann=state.params.volAlgo==='ann_vol';
+  const set=(id,txt)=>{const el=$(id);if(el)el.textContent=txt};
+  set('#strategyVolDesc',ann?'正股近3年年化波动率分位数排名':'正股近3年区间极差分档');
+  set('#scoreHeadHint',ann?'价格分来自正股近3年年化波动率全量分位数排名，安全分来自评级；历史收盘价入库可追溯':'价格分来自正股近 3 年收盘价，安全分来自评级；历史收盘价入库可追溯');
+  set('#scoreFormulaHint',ann?volAlgoDesc()+'；安全分 = 评级':'价格分 = (区间最高收盘价 − 最低收盘价) / 最低收盘价，分档：'+ampRuleDesc()+'；安全分 = 评级');
+  const rb=$('#volRuleBox');
+  if(rb)rb.innerHTML=ann?'<b>价格分（分位数）</b>年化波动率降序：'+annRuleDesc():'<b>振幅分档（波动）</b>'+ampRuleDesc().replace(/>/g,'&gt;');
+  set('#paramHint','当前公式：综合分 = 评级分 × '+state.params.wRating.toFixed(2)+' + 价格分 × '+state.params.wVol.toFixed(2)+'（'+volAlgoDesc()+'）');
+  const boxA=$('#ampParamsBox'),boxB=$('#annParamsBox');
+  if(boxA)boxA.style.opacity=ann?'0.55':'1';
+  if(boxB)boxB.style.opacity=ann?'1':'0.55';
+  const tagA=$('#ampActiveTag'),tagB=$('#annActiveTag');
+  if(tagA)tagA.textContent=ann?'未启用':'当前生效';
+  if(tagB)tagB.textContent=ann?'当前生效':'未启用';
+  renderScoring();
+}
 function renderParams(){
   const p=state.params;
   $('#params').innerHTML=
+   '<div class="ctrl" style="width:100%"><label>价格分算法</label><select id="volAlgo" style="min-width:320px">'+
+     '<option value="amplitude"'+(p.volAlgo==='amplitude'?' selected':'')+'>原算法：正股近3年区间极差分档</option>'+
+     '<option value="ann_vol"'+(p.volAlgo==='ann_vol'?' selected':'')+'>新算法：正股近3年年化波动率 · 分位数排名</option>'+
+     '</select></div>'+
+   '<div class="hint" style="margin:0 0 8px" id="volAlgoDesc">'+volAlgoDesc()+'</div>'+
+   '<div id="ampParamsBox" style="border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 10px">'+
+     '<div style="font-weight:600;font-size:12px;margin-bottom:6px">原算法参数 · 区间极差分档阈值 <span id="ampActiveTag" class="badge"></span></div>'+
+     '<div class="hint" style="margin-bottom:6px">依次对应 2 / 4 / 6 / 8 / 10 分，0.6 即 60% 区间极差（保存时自动按从小到大排序）</div>'+
+     '<div class="addrow">'+(p.ampThresholds||[0.6,1,2,3,5]).map((t,i)=>
+       '<label class="hint">&gt;'+t+'→'+((i+1)*2)+'分 <input type="number" class="amp-th" data-i="'+i+'" min="0.01" max="100" step="0.1" value="'+t+'" style="width:76px"></label>').join('')+
+     '</div></div>'+
+   '<div id="annParamsBox" style="border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 10px">'+
+     '<div style="font-weight:600;font-size:12px;margin-bottom:6px">新算法参数 · 年化波动率分位数打分 <span id="annActiveTag" class="badge"></span></div>'+
+     '<div class="hint" style="margin-bottom:6px">按年化波动率降序排列，每档占比越小或最高分越低，整体评分越低</div>'+
+     '<div class="addrow">'+
+       '<label class="hint">每档占比% <input type="number" id="volBandPct" min="1" max="50" step="1" value="'+(p.volBandPct||10)+'" style="width:76px"></label>'+
+       '<label class="hint">最高分 <input type="number" id="volScoreMax" min="1" max="10" step="1" value="'+(p.volScoreMax!=null?p.volScoreMax:10)+'" style="width:76px"></label>'+
+       '<label class="hint">最低分 <input type="number" id="volScoreMin" min="0" max="10" step="1" value="'+(p.volScoreMin!=null?p.volScoreMin:1)+'" style="width:76px"></label>'+
+     '</div></div>'+
    '<div class="ctrl"><label>评级权重</label><input type="range" id="wRating" min="0" max="1" step="0.05" value="'+p.wRating+'"><span id="wRatingV">'+p.wRating.toFixed(2)+'</span></div>'+
    '<div class="ctrl"><label>振幅权重</label><input type="range" id="wVol" min="0" max="1" step="0.05" value="'+p.wVol+'"><span id="wVolV">'+p.wVol.toFixed(2)+'</span></div>'+
    '<div class="ctrl"><label>达标分数线</label><input type="number" id="threshold" min="0" max="10" step="0.1" value="'+p.threshold+'"></div>'+
-   '<div class="hint" id="paramHint">当前公式：综合分 = 评级分 × '+p.wRating.toFixed(2)+' + 振幅分 × '+p.wVol.toFixed(2)+'</div>'+
+   '<div class="hint" id="paramHint">当前公式：综合分 = 评级分 × '+p.wRating.toFixed(2)+' + 价格分 × '+p.wVol.toFixed(2)+'</div>'+
    '<div style="margin-top:12px"><b style="font-size:13px">三线目标税后收益率（可手动设置）</b>'+
      '<div class="hint" style="margin:3px 0 6px">评分达到该档时，建仓/加仓/重仓线分别采用下表收益率（%）</div>'+
      '<table style="width:100%;font-size:12px"><thead><tr><th>评分≥</th><th>建仓线%</th><th>加仓线%</th><th>重仓线%</th></tr></thead><tbody>'+
@@ -2197,12 +2249,31 @@ function renderParams(){
      '<button class="btn sm primary" data-action="save-params">保存参数到后端</button>'+
      '<span class="hint" id="paramSaveTip">默认 70% / 30%；修改后需保存并重新划三线</span>'+
    '</div>';
+  $('#volAlgo').addEventListener('change',e=>{
+    p.volAlgo=e.target.value;
+    applyVolAlgoUI();
+    log('切换价格分算法',1,volAlgoDesc());
+  });
+  document.querySelectorAll('.amp-th').forEach(inp=>inp.addEventListener('change',e=>{
+    const v=parseFloat(e.target.value);
+    if(!(v>0))return;
+    p.ampThresholds[parseInt(e.target.dataset.i)]=v;
+    applyVolAlgoUI();
+  }));
+  [['volBandPct',10],['volScoreMax',10],['volScoreMin',1]].forEach(([id,def])=>{
+    const el=$('#'+id);
+    if(el)el.addEventListener('change',e=>{
+      const v=parseFloat(e.target.value);
+      p[id]=isNaN(v)?def:v;
+      applyVolAlgoUI();
+    });
+  });
   ['wRating','wVol'].forEach(id=>$('#'+id).addEventListener('input',e=>{
     const v=parseFloat(e.target.value);
     if(id==='wRating'){p.wRating=v;p.wVol=Math.round((1-v)*100)/100;$('#wVol').value=p.wVol}
     else{p.wVol=v;p.wRating=Math.round((1-v)*100)/100;$('#wRating').value=p.wRating}
     $('#wRatingV').textContent=p.wRating.toFixed(2);$('#wVolV').textContent=p.wVol.toFixed(2);
-    $('#paramHint').textContent='当前公式：综合分 = 评级分 × '+p.wRating.toFixed(2)+' + 振幅分 × '+p.wVol.toFixed(2);
+    applyVolAlgoUI();
     recompute();
   }));
   $('#threshold').addEventListener('change',e=>{p.threshold=parseFloat(e.target.value)||0;recompute();log('调整分数线至 '+p.threshold,'—','参数变更')});
@@ -2221,12 +2292,15 @@ async function saveParams(){
   const tip=$('#paramSaveTip');
   try{
     const r=await fetch('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({params:{wRating:p.wRating,wVol:p.wVol,threshold:p.threshold,tiers:p.tiers}})});
+      body:JSON.stringify({params:{wRating:p.wRating,wVol:p.wVol,threshold:p.threshold,tiers:p.tiers,
+        volAlgo:p.volAlgo,ampThresholds:p.ampThresholds,volBandPct:p.volBandPct,
+        volScoreMax:p.volScoreMax,volScoreMin:p.volScoreMin}})});
     const j=await r.json();
     if(r.ok && !j.error){
-      log('保存策略参数到后端',1,['评级'+p.wRating.toFixed(2),'振幅'+p.wVol.toFixed(2),'阈值'+p.threshold].join(' '));
-      if(tip)tip.innerHTML='<span style="color:#b91c1c;font-weight:600">已保存 · 权重变化会改变评分档位，到「三线划线」重新抓取税后收益并重划三线</span>';
-      alert('参数已保存到后端（重启后仍然有效）。\n\n权重变化会改变评分与档位，进而改变目标收益率与三线价格。到「三线划线」页重新抓取税后收益并重新划三线。');
+      log('保存策略参数到后端',1,['评级'+p.wRating.toFixed(2),'价格'+p.wVol.toFixed(2),'阈值'+p.threshold,p.volAlgo].join(' '));
+      applyVolAlgoUI();
+      if(tip)tip.innerHTML='<span style="color:#b91c1c;font-weight:600">已保存 · 切换价格分算法后请点「重算价格分」按新算法重新打分；权重变化需重新划三线</span>';
+      alert('参数已保存到后端（重启后仍然有效）。\n\n'+(p.volAlgo==='ann_vol'?'当前为「近3年年化波动率·分位数排名」算法，请到「评分计算」页点「重算价格分」，对所有标的统一计算年化波动率并按分位数重新打分。\n\n':'当前为「近3年区间极差分档」算法。\n\n')+'权重变化会改变评分与档位，进而改变目标收益率与三线价格。到「三线划线」页重新抓取税后收益并重新划三线。');
     }else{
       if(tip)tip.textContent='保存失败，请重试';
       alert('保存失败：'+(j.error||'未知错误'));
@@ -2797,8 +2871,13 @@ async function initServer(){
         if('wRating' in cfg.params){p.wRating=cfg.params.wRating;p.wVol=Math.round((1-p.wRating)*100)/100}
         if('wVol' in cfg.params)p.wVol=cfg.params.wVol;
         if('threshold' in cfg.params)p.threshold=cfg.params.threshold;
+        if(['amplitude','ann_vol'].includes(cfg.params.volAlgo))p.volAlgo=cfg.params.volAlgo;
+        if(Array.isArray(cfg.params.ampThresholds)&&cfg.params.ampThresholds.length===5)p.ampThresholds=cfg.params.ampThresholds;
+        if('volBandPct' in cfg.params)p.volBandPct=cfg.params.volBandPct;
+        if('volScoreMax' in cfg.params)p.volScoreMax=cfg.params.volScoreMax;
+        if('volScoreMin' in cfg.params)p.volScoreMin=cfg.params.volScoreMin;
         if(Array.isArray(cfg.params.tiers)&&cfg.params.tiers.length)p.tiers=cfg.params.tiers;
-        renderParams();recompute();
+        renderParams();applyVolAlgoUI();recompute();
         const tip=$('#paramSaveTip');if(tip)tip.textContent='已从后端载入保存的参数';
         log('载入后端策略参数',1,'评级'+p.wRating.toFixed(2)+' / 振幅'+p.wVol.toFixed(2));
       }
@@ -2837,11 +2916,17 @@ async function refreshScores(){
       if(o.type==='start'){
         if(cnt)cnt.textContent='0 / '+o.total;
         if(list)list.innerHTML='<div class="hint">共 '+o.total+' 只，计算中…</div>';
+      }else if(o.type==='scoring'){
+        if(list)list.innerHTML+='<div style="color:#2563eb;font-weight:600">'+esc(o.note||('全量分位数排名完成，共 '+o.score_count+' 只'))+'</div>';
       }else if(o.type==='progress'){
         if(cnt)cnt.textContent=o.i+' / '+o.total;
         if(list){
           const cls=o.status==='ok'?'#16a34a':'#dc2626';
-          const tag=o.status==='ok'?('✔ 振幅 '+((o.amp||0)*100).toFixed(0)+'% → 分 '+(o.vol_score||0)):('✘ 失败'+(o.reason?'（'+o.reason+'）':''));
+          const ann=state.params.volAlgo==='ann_vol';
+          const tag=o.status==='ok'
+            ?(ann?('✔ 年化波动率 '+((o.amp||0)*100).toFixed(2)+'%（待全量分位数排名）')
+                  :('✔ 振幅 '+((o.amp||0)*100).toFixed(0)+'% → 分 '+(o.vol_score||0)))
+            :('✘ 失败'+(o.reason?'（'+o.reason+'）':''));
           list.innerHTML+='<div style="color:'+cls+'">['+o.i+'/'+o.total+'] '+esc(o.code)+' '+esc(o.name||'')+(o.cached?' · 缓存':'')+' · '+tag+'</div>';
           list.parentElement.scrollTop=list.parentElement.scrollHeight;
         }
@@ -2928,15 +3013,18 @@ function makeTrace(r){
   const e=state.engineData&&state.engineData[r.code];
   const isEngine=!!(state.engineName&&e);
   const calc=isEngine?('扩展引擎「'+state.engineName+'」：'+(e._engine_note||'按引擎规则计算')):
-    ('评级分 '+r.ratingScore+' × '+state.params.wRating+' + 振幅分 '+r.volScore+' × '+state.params.wVol+' = '+fmt(s,2));
+    ('评级分 '+r.ratingScore+' × '+state.params.wRating+' + 价格分 '+r.volScore+' × '+state.params.wVol+' = '+fmt(s,2));
+  const ann=state.params.volAlgo==='ann_vol';
   return {
     数据来源:state.meta.sources.map(x=>x.name+'（'+x.covers+'）').join('；'),
     采集时间:state.meta.capturedAt,
     原始行号:'数据源-jsl 第 '+(r.id+1)+' 行',
-    快照字段:{代码:r.code,转债名称:r.name,评级:r.rating,现价:r.price,正股振幅:r.amplitude!=null?(r.amplitude*100).toFixed(2)+'%':'—',评级分:r.ratingScore,振幅分:r.volScore,到期税后收益:r.ytmAfterTax!=null?(r.ytmAfterTax*100).toFixed(2)+'%':'未抓取',剩余年限:r.remainYear,转股价值:r.convertValue,溢价率:r.premium,剩余规模:r.scale},
+    快照字段:{代码:r.code,转债名称:r.name,评级:r.rating,现价:r.price,
+      [ann?'正股年化波动率':'正股振幅']:r.amplitude!=null?(r.amplitude*100).toFixed(2)+'%':'—',
+      评级分:r.ratingScore,价格分:r.volScore,到期税后收益:r.ytmAfterTax!=null?(r.ytmAfterTax*100).toFixed(2)+'%':'未抓取',剩余年限:r.remainYear,转股价值:r.convertValue,溢价率:r.premium,剩余规模:r.scale},
     计算过程:calc,
     三线价格:{建仓线:li.prices[0]!=null?fmt(li.prices[0],3):'—',加仓线:li.prices[1]!=null?fmt(li.prices[1],3):'—',重仓线:li.prices[2]!=null?fmt(li.prices[2],3):'—',目标税后收益率:u[0]+'% / '+u[1]+'% / '+u[2]+'%',计算式:isEngine?'引擎 buy_lines 直接给出':('现价×((1+'+fmt(r.ytmAfterTax||0,4)+')/(1+r))^'+fmt(li.years,2)+'年')},
-    规则版本:isEngine?('engine:'+state.engineName):'rating70_vol30_v1（参数可在面板调整并重放）',
+    规则版本:isEngine?('engine:'+state.engineName):('rating70_vol30_v1 · 价格分算法='+(ann?'近3年年化波动率分位数':'近3年区间极差分档')+'（参数可在面板调整并重放）'),
     数据指纹:(r.code+'_'+r.ratingScore+'_'+r.volScore+'_'+s).replace(/[^a-zA-Z0-9\u4e00-\u9fa5_]/g,'')
   };
 }
@@ -2958,7 +3046,7 @@ function openTrace(id){
    '<div>数据来源</div><div style="grid-column:1/-1">'+t.数据来源+'</div>'+
    '<div>规则版本</div><div>'+t.规则版本+'</div><div>数据指纹</div><div>'+t.数据指纹+'</div></div>'+
    '<h3 style="margin:18px 0 8px">正股历史价格 · '+r.stockName+'（'+r.stockCode+'）</h3>'+
-   '<div class="hint" style="margin-bottom:8px">以下为对应正股的收盘价（非转债价格），数据来自搜狐行情，用于计算振幅分</div>'+
+   '<div class="hint" style="margin-bottom:8px">以下为对应正股的收盘价（非转债价格），数据来自搜狐行情，用于计算价格分</div>'+
    '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px">'+
      '<select id="traceRange"><option value="all">全部</option><option value="1m">近1月</option><option value="3m">近3月</option><option value="6m">近6月</option><option value="1y">近1年</option><option value="3y">近3年</option><option value="custom">自定义</option></select>'+
      '<span id="traceCustom" style="display:none;gap:6px;align-items:center"><input type="date" id="traceStart"><span class="hint">至</span><input type="date" id="traceEnd"><button class="btn sm" data-action="trace-hist-apply">应用</button></span>'+
@@ -2992,7 +3080,7 @@ function download(name,text,type){
   const blob=new Blob([text],{type:type||'text/plain;charset=utf-8'}),a=document.createElement('a');
   a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
 }
-const KEY_MAP={id:'原始行号',code:'代码',name:'名称',rating:'评级',price:'现价',change:'涨跌幅',stockCode:'正股代码',stockName:'正股名称',stockPrice:'正股价',pb:'正股PB',convertPrice:'转股价',convertValue:'转股价值',premium:'转股溢价率',dualLow:'双低',cbVol:'集思录波动率',amplitude:'正股振幅',ratingScore:'评级分（安全）',volScore:'振幅分（波动）',maturity:'到期时间',scale:'剩余规模（亿）',volume:'成交额（万）',turnover:'换手率'};
+const KEY_MAP={id:'原始行号',code:'代码',name:'名称',rating:'评级',price:'现价',change:'涨跌幅',stockCode:'正股代码',stockName:'正股名称',stockPrice:'正股价',pb:'正股PB',convertPrice:'转股价',convertValue:'转股价值',premium:'转股溢价率',dualLow:'双低',cbVol:'集思录波动率',amplitude:'正股振幅/年化波动率',ratingScore:'评级分（安全）',volScore:'价格分（波动）',maturity:'到期时间',scale:'剩余规模（亿）',volume:'成交额（万）',turnover:'换手率'};
 function csvEscape(v){v=v===null||v===undefined?'':String(v);return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v}
 function toCSV(rows,withTrace){
   const keys=Object.keys(DATA.rows[0]).filter(k=>k!=='_score'&&k!=='_rules');
@@ -3171,8 +3259,8 @@ drop.addEventListener('click',()=>$('#file').click());
 drop.addEventListener('drop',e=>{const f=e.dataTransfer.files[0];if(f){const rd=new FileReader();rd.onload=ev=>ingest(f.name,ev.target.result);rd.readAsText(f,'utf-8')}});
 
 $('#dataStatus').textContent=state.rows.length+' 条记录 · '+state.meta.capturedAt+'（本地演示）';
-renderStrategies();updateStrategyBar();renderParams();renderLogs();recompute();rebuildRatingFilter();initServer();
-$('#scoreStatus').textContent='未重算（当前为集思录波动率口径）';
+renderStrategies();updateStrategyBar();renderParams();applyVolAlgoUI();renderLogs();recompute();rebuildRatingFilter();initServer();
+$('#scoreStatus').textContent='未重算（当前为集思录波动率口径，切换算法后请点重算）';
 })();
 </script>
 </body>

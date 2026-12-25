@@ -10,8 +10,10 @@ import importlib.util
 import csv
 import io
 import json
+import math
 import os
 import random
+import statistics
 import re
 import sqlite3
 import subprocess
@@ -223,25 +225,59 @@ def rating_score(r):
     return RATING_SCORE.get(str(r or "").upper().strip(), 0)
 
 
-def vol_score(amp):
+DEFAULT_VOL_PARAMS = {
+    "volAlgo": "amplitude",
+    "ampThresholds": [0.6, 1.0, 2.0, 3.0, 5.0],  # 对应 2 / 4 / 6 / 8 / 10 分
+    "volBandPct": 10.0,   # 新算法每档占比（%）
+    "volScoreMax": 10,    # 新算法最高分
+    "volScoreMin": 1,     # 新算法最低分
+}
+
+
+def vol_params():
+    """读取并校验价格分算法参数（缺省回退默认值）。"""
+    p = dict(DEFAULT_VOL_PARAMS)
+    cfg = (load_config().get("params") or {})
+    alg = cfg.get("volAlgo", "amplitude")
+    p["volAlgo"] = alg if alg in ("amplitude", "ann_vol") else "amplitude"
+    ts = cfg.get("ampThresholds")
+    if isinstance(ts, list) and len(ts) == 5:
+        try:
+            vals = sorted(float(x) for x in ts)
+            if all(v > 0 for v in vals):
+                p["ampThresholds"] = vals
+        except (TypeError, ValueError):
+            pass
+    try:
+        p["volBandPct"] = max(1.0, min(50.0, float(cfg.get("volBandPct", 10.0))))
+    except (TypeError, ValueError):
+        pass
+    try:
+        vmax = int(round(float(cfg.get("volScoreMax", 10))))
+        vmin = int(round(float(cfg.get("volScoreMin", 1))))
+        p["volScoreMax"] = max(1, min(10, vmax))
+        p["volScoreMin"] = max(0, min(p["volScoreMax"], vmin))
+    except (TypeError, ValueError):
+        pass
+    return p
+
+
+def vol_score(amp, thresholds=None):
+    """原算法：极差按阈值分档，依次给 2 / 4 / 6 / 8 / 10 分。"""
     if amp is None:
         return 0
-    if amp > 5:
-        return 10
-    if amp > 3:
-        return 8
-    if amp > 2:
-        return 6
-    if amp > 1:
-        return 4
-    if amp > 0.6:
-        return 2
+    ts = thresholds or DEFAULT_VOL_PARAMS["ampThresholds"]
+    for i in range(len(ts) - 1, -1, -1):
+        if amp > float(ts[i]):
+            return (i + 1) * 2
     return 0
 
 
 def normalize(cell, idx, captured):
     rating = cell.get("rating_cd")
-    amp = num(cell.get("volatility_rate"))
+    # 原算法用集思录会员字段 volatility_rate（极差口径）作初值；
+    # 新算法基于正股近3年年化波动率全量排名，需由 score_refresh 统一计算，此处留空
+    amp = num(cell.get("volatility_rate")) if vol_algorithm() == "amplitude" else None
     return {
         "id": idx,
         "code": str(cell.get("bond_id") or ""),
@@ -456,6 +492,52 @@ def amplitude_of(closes):
         return None
     lo, hi = min(vals), max(vals)
     return (hi - lo) / lo
+
+
+def vol_algorithm():
+    """价格分算法：amplitude（原极差分档）或 ann_vol（近3年年化波动率分位数排名）。"""
+    return vol_params()["volAlgo"]
+
+
+def annualized_vol(closes, min_obs=120, trading_days=242):
+    """正股近3年年化波动率：全样本对数收益率样本标准差 × √242。"""
+    vals = sorted([(d, c) for d, c in closes if c and c > 0])
+    if len(vals) < min_obs + 1:
+        return None
+    lr = []
+    for i in range(1, len(vals)):
+        d0, p0 = vals[i - 1]
+        d1, p1 = vals[i]
+        try:
+            gap = (datetime.strptime(str(d1)[:10], "%Y-%m-%d")
+                   - datetime.strptime(str(d0)[:10], "%Y-%m-%d")).days
+        except ValueError:
+            gap = 1
+        if gap > 7:  # 停牌缺口不当作单日收益
+            continue
+        lr.append(math.log(p1 / p0))
+    if len(lr) < min_obs:
+        return None
+    return statistics.stdev(lr) * math.sqrt(trading_days)
+
+
+def quantile_vol_scores(items, band_pct=10.0, score_max=10, score_min=1):
+    """分位数打分：按年化波动率降序，每 band_pct% 为一档，从 score_max 每档递减 1 分至 score_min。
+
+    默认 band_pct=10 / score_max=10 / score_min=1 即：前10%→10分、前20%→9分……前100%→1分。
+    items: [(code, ann_vol), ...]，返回 {code: score}。
+    """
+    ordered = sorted([(c, v) for c, v in items if v is not None],
+                     key=lambda x: (-x[1], x[0]))
+    n = len(ordered)
+    if not n:
+        return {}
+    step = max(1.0, n * float(band_pct) / 100.0)
+    out = {}
+    for rank, (code, _) in enumerate(ordered, 1):
+        tier = int((rank - 1) / step)
+        out[code] = max(score_min, score_max - tier)
+    return out
 
 
 def three_lines(price, ytm_tax, score_value, years):
@@ -799,6 +881,7 @@ def api_status():
         "bond_count": count,
         "last_fetch": last["captured_at"] if last else None,
         "last_ytm_refresh": last_ytm,
+        "vol_algo": vol_algorithm(),
         "last_record_count": last["record_count"] if last else 0,
         "last_cookie_on": bool(last["cookie_on"]) if last else False,
         "login_url": JSL_PAGE,
@@ -859,6 +942,32 @@ def api_config():
                         params[key] = max(lo, min(hi, v))
                     except (TypeError, ValueError):
                         pass
+            # 价格分算法与两组逻辑参数
+            if "volAlgo" in p and str(p["volAlgo"]) in ("amplitude", "ann_vol"):
+                params["volAlgo"] = str(p["volAlgo"])
+            if "ampThresholds" in p and isinstance(p["ampThresholds"], list) and len(p["ampThresholds"]) == 5:
+                try:
+                    ts = sorted(float(x) for x in p["ampThresholds"])
+                    if all(0 < v <= 100 for v in ts):
+                        params["ampThresholds"] = ts
+                except (TypeError, ValueError):
+                    pass
+            if "volBandPct" in p:
+                try:
+                    params["volBandPct"] = max(1.0, min(50.0, float(p["volBandPct"])))
+                except (TypeError, ValueError):
+                    pass
+            if "volScoreMax" in p:
+                try:
+                    params["volScoreMax"] = max(1, min(10, int(round(float(p["volScoreMax"])))))
+                except (TypeError, ValueError):
+                    pass
+            if "volScoreMin" in p:
+                try:
+                    hi = int(params.get("volScoreMax", 10))
+                    params["volScoreMin"] = max(0, min(hi, int(round(float(p["volScoreMin"])))))
+                except (TypeError, ValueError):
+                    pass
             # 三线收益率档位：数组，逐档校验 min 与三条收益率
             if "tiers" in p and isinstance(p["tiers"], list):
                 tiers = []
@@ -1081,8 +1190,15 @@ def api_errors():
 
 
 def score_refresh_events(body):
-    """生成器：逐条重算振幅分并 yield SSE 事件，前端可边收边显示。"""
+    """生成器：逐条重算价格分并 yield SSE 事件。
+
+    algo=amplitude：正股近3年区间极差，按 0.6/1/2/3/5 固定分档。
+    algo=ann_vol：正股近3年年化波动率（对数收益标准差×√242），全量计算后按分位数排名：
+                  前10%得10分、前20%得9分……前100%得1分。
+    """
     limit = int(body.get("limit", 0) or 0)
+    vp = vol_params()
+    algo = vp["volAlgo"]
     with db() as conn:
         targets = [dict(x) for x in conn.execute(
             "SELECT DISTINCT stock_code, code, name FROM bonds "
@@ -1092,8 +1208,10 @@ def score_refresh_events(body):
     start, end = three_year_range()
     captured = now_str()
     success, failed, cached = 0, [], 0
+    pending = []  # (code, ann_vol)，新算法全量收集后统一排名
     today = datetime.now().strftime("%Y-%m-%d")
-    yield sse_event({"type": "start", "total": len(targets), "start_date": start, "end_date": end})
+    yield sse_event({"type": "start", "total": len(targets), "start_date": start,
+                     "end_date": end, "algo": algo})
     for t in targets:
         # 当日已抓过且区间一致则跳过网络请求，避免重复刷接口
         sc = t["stock_code"]
@@ -1113,21 +1231,33 @@ def score_refresh_events(body):
                 cached += 1
             else:
                 closes = fetch_sohu_closes(t["stock_code"], start, end)
-            amp = amplitude_of(closes)
+            amp = annualized_vol(closes) if algo == "ann_vol" else amplitude_of(closes)
             if amp is None:
                 failed.append(t["code"])
-                reason = "无有效收盘价或区间最高/最低计算失败"
+                reason = ("无有效收盘价或年化波动率样本不足" if algo == "ann_vol"
+                          else "无有效收盘价或区间最高/最低计算失败")
                 log_fetch_error("score_amplitude", t["code"], t["name"], reason,
-                                f"正股 {sc} · 价格点数 {len(closes)} · 缓存命中 {has_today}")
+                                f"正股 {sc} · 价格点数 {len(closes)} · 缓存命中 {has_today} · 算法 {algo}")
+                if algo == "ann_vol":
+                    with db() as conn:
+                        conn.execute("UPDATE bonds SET amplitude=NULL, vol_score=0 WHERE code=?",
+                                     (t["code"],))
                 yield sse_event({"type": "progress", "i": success + len(failed), "total": len(targets),
                                  "code": t["code"], "name": t["name"], "status": "fail",
                                  "amp": None, "vol_score": None, "cached": has_today, "reason": reason})
                 continue
-            vs = vol_score(amp)
-            with db() as conn:
-                conn.execute("UPDATE bonds SET amplitude=?, vol_score=? WHERE code=?",
-                             (amp, vs, t["code"]))
-                if not has_today:
+            if algo == "ann_vol":
+                pending.append((t["code"], amp))
+                with db() as conn:
+                    conn.execute("UPDATE bonds SET amplitude=?, vol_score=0 WHERE code=?",
+                                 (amp, t["code"]))
+            else:
+                vs = vol_score(amp, vp["ampThresholds"])
+                with db() as conn:
+                    conn.execute("UPDATE bonds SET amplitude=?, vol_score=? WHERE code=?",
+                                 (amp, vs, t["code"]))
+            if not has_today:
+                with db() as conn:
                     conn.executemany(
                         "INSERT OR REPLACE INTO price_series(code,trade_date,close,captured_at) VALUES(?,?,?,?)",
                         [(sc, d, c, captured) for d, c in closes])
@@ -1144,15 +1274,36 @@ def score_refresh_events(body):
         yield sse_event({"type": "progress", "i": success + len(failed), "total": len(targets),
                          "code": t["code"], "name": t["name"], "status": status,
                          "amp": amp, "vol_score": vs, "cached": has_today, "reason": reason})
+
+    # 新算法：全量计算完成后统一按年化波动率分位数排名并写入价格分
+    score_note = ""
+    if algo == "ann_vol":
+        scores = quantile_vol_scores(pending, vp["volBandPct"], vp["volScoreMax"], vp["volScoreMin"])
+        with db() as conn:
+            conn.executemany("UPDATE bonds SET vol_score=? WHERE code=?",
+                             [(scores.get(r["code"], 0), r["code"]) for r in
+                              conn.execute("SELECT code FROM bonds").fetchall()])
+        score_note = (f"按 {len(scores)} 只正股近3年年化波动率降序分位数打分："
+                      f"每 {vp['volBandPct']:g}% 一档，最高 {vp['volScoreMax']} 分、"
+                      f"每档递减 1 分至最低 {vp['volScoreMin']} 分")
+        yield sse_event({"type": "scoring", "algo": algo, "score_count": len(scores),
+                         "note": score_note})
     with db() as conn:
         conn.execute(
             "INSERT INTO amplitude_runs(captured_at,start_date,end_date,code_count,success_count,raw_note) "
             "VALUES(?,?,?,?,?,?)",
-            (captured, start, end, len(targets), success, json.dumps(failed, ensure_ascii=False)))
+            (captured, start, end, len(targets), success,
+             json.dumps({"algo": algo, "failed": failed}, ensure_ascii=False)))
+    ts_note = " / ".join(f">{t:g}→{(i + 1) * 2}" for i, t in enumerate(vp["ampThresholds"]))
+    formula = ("正股近3年年化波动率 = 对数收益率样本标准差 × √242；"
+               f"价格分按全部标的分位数排名（每 {vp['volBandPct']:g}% 一档，"
+               f"{vp['volScoreMax']} 分起每档递减 1 分至 {vp['volScoreMin']} 分）"
+               if algo == "ann_vol" else
+               "振幅 = (区间最高收盘价 - 最低收盘价) / 最低收盘价；分档 " + ts_note)
     yield sse_event({"type": "done", "ok": True, "success": success, "failed": failed,
                      "total": len(targets), "cached": cached, "start_date": start,
-                     "end_date": end, "captured_at": captured,
-                     "formula": "振幅 = (区间最高收盘价 - 最低收盘价) / 最低收盘价；分档 0.6/1/2/3/5"})
+                     "end_date": end, "captured_at": captured, "algo": algo,
+                     "vol_params": vp, "formula": formula, "score_note": score_note})
 
 
 @app.route("/api/score/refresh", methods=["POST"])
