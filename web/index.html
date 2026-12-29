@@ -225,7 +225,9 @@ code{background:#f1f5f9;padding:1px 5px;border-radius:4px;font-size:12px;color:#
     <div class="cb" style="display:flex;gap:9px;flex-wrap:wrap;align-items:center">
       <span class="hint" id="dsDetail">—</span>
       <div class="spacer"></div>
-      <button class="btn sm primary" data-action="fetch-remote">刷新集思录数据</button>
+      <button class="btn sm primary" data-action="refresh-prices" title="仅按现有清单刷新现价并重算三线，不增删标的、不改动价格分与税后收益">刷新现价（保清单）</button>
+      <button class="btn sm" data-action="fetch-remote" title="拉取全量清单并替换现有清单；若返回条数异常偏少会自动保护">拉取全量清单</button>
+      <button class="btn sm" data-action="fetch-force" title="忽略安全阀，强制用接口返回清单覆盖现有清单">强制拉取全量清单</button>
       <button class="btn sm" data-action="auto-login">自动登录获取 Cookie</button>
       <button class="btn sm" data-action="config-cookie">手动配置 Cookie</button>
       <button class="btn sm" data-action="export-server">后端导出 CSV</button>
@@ -2770,7 +2772,14 @@ function submitModal(){
     const cv=(($('#fCookie')&&$('#fCookie').value)||'').trim();
     if(!cv){alert('请粘贴完整 Cookie');return}
     fetch('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({cookie:cv})})
-      .then(r=>r.json()).then(j=>{closeModal();renderDSConfig(j);log('更新集思录 Cookie',1,'成功');alert('Cookie 已保存到本地后端配置');})
+      .then(r=>r.json()).then(async j=>{
+        closeModal();renderDSConfig(j);log('更新集思录 Cookie',1,'成功');
+        const pj=await refreshPrices();
+        alert('Cookie 已保存到本地后端配置。\n\n'+(pj&&pj.ok
+          ?(pj.message+'，三线已按新现价重算。')
+          :('现价刷新未成功，原转债清单与评分均已保留。'))
+          +'\n\n如需拉取新转债清单请点「拉取全量清单」；如需更新评分请点「重算价格分」或对应抓取按钮。');
+      })
       .catch(e=>alert('保存失败：'+e.message));
     return;
   }
@@ -2894,18 +2903,37 @@ async function initServer(){
     if(tid&&state.rows.some(r=>String(r.id)===String(tid)))openTrace(Number(tid));
   }catch(e){}
 }
-async function fetchRemote(){
+async function fetchRemote(force){
   $('#dsStatus').textContent='采集中，请稍候…';
   try{
-    const r=await fetch('/api/fetch',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+    const r=await fetch('/api/fetch',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({force:!!force})});
     const j=await r.json();
-    if(!j.ok){alert('采集失败：'+j.error);renderDSStatus(await (await fetch('/api/status')).json());return}
+    if(!j.ok){
+      alert((j.protected?'已保护原有清单与评分\n':'采集失败：')+(j.error||'未知错误'));
+      renderDSStatus(await (await fetch('/api/status')).json());return;
+    }
     const pb=await (await fetch('/api/bonds')).json();
     useServerData(pb);
     renderDSStatus(await (await fetch('/api/status')).json());
     log('采集集思录数据',j.count,'成功'+(j.skipped_unlisted?' · 已过滤待上市 '+j.skipped_unlisted+' 只':'')+(j.member_fields_blocked.length?' · 会员字段未解锁':''));
-    alert('采集完成：'+j.count+' 条'+(j.skipped_unlisted?'\n已过滤未上市转债 '+j.skipped_unlisted+' 只':'')+(j.member_fields_blocked.length?'\n会员字段需登录解锁：'+j.member_fields_blocked.join(', '):''));
+    alert('采集完成：'+j.count+' 条'+(j.skipped_unlisted?'\n已过滤未上市转债 '+j.skipped_unlisted+' 只':'')+(j.member_fields_blocked.length?'\n会员字段需登录解锁：'+j.member_fields_blocked.join(', '):'')+'\n\n如需更新价格分请点「重算价格分」，如需抓取税后收益请点对应抓取按钮。');
   }catch(e){alert('请求失败：'+e.message);renderDSStatus(await (await fetch('/api/status')).json())}
+}
+async function refreshPrices(){
+  $('#dsStatus').textContent='刷新现价中…';
+  try{
+    const r=await fetch('/api/refresh_prices',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+    const j=await r.json();
+    if(!j.ok){alert('刷新现价失败：'+(j.error||j.message||'未知错误')+'\n原清单与评分已保留');}
+    else{
+      await refreshBondsQuiet();
+      log('刷新现价（保清单）',j.updated,'/' + j.total + (j.message?' · '+j.message:''));
+      $('#dsStatus').textContent=j.message||('已刷新 '+j.updated+' 只现价');
+    }
+    const st=await (await fetch('/api/status')).json();
+    renderDSStatus(st);
+    return j;
+  }catch(e){alert('刷新现价失败：'+e.message);renderDSStatus(await (await fetch('/api/status')).json());return {ok:false}}
 }
 async function refreshScores(){
   $('#scoreStatus').textContent='计算中…';
@@ -2973,7 +3001,11 @@ function pollLogin(){
         clearInterval(timer);
         renderDSConfig({cookie_configured:true,cookie_masked:'已自动获取'});
         log('自动登录获取 Cookie',1,'成功');
-        alert('登录成功，Cookie 已自动保存。现在可以点「刷新集思录数据」了。');
+        const pj=await refreshPrices();
+        alert('登录成功，Cookie 已自动保存。\n\n'+(pj&&pj.ok
+          ?(pj.message+'，三线已按新现价重算。')
+          :('现价刷新未成功，原转债清单与评分均已保留。'))
+          +'\n\n如需拉取新转债清单请点「拉取全量清单」，如需更新评分请点「重算价格分」。');
       }else if(st.status==='failed'){
         clearInterval(timer);alert('自动登录失败：'+st.message);
       }else if(n>180){clearInterval(timer);alert('等待超时，可改用手动配置 Cookie')}
@@ -2991,7 +3023,8 @@ function openColumnSettings(){
 function openConfigModal(){
   openModal('配置集思录 Cookie',
     '<div class="fr"><label>获取方式</label><div class="ro">打开集思录登录页并登录 → F12 → Network → 刷新 → 找 cb_list_new 请求 → Headers 中复制 Cookie 整行</div></div>'+
-    '<div class="fr"><label>Cookie（仅保存在本地后端）</label><textarea id="fCookie" rows="5" style="width:100%;padding:8px;font-family:inherit;font-size:12px" placeholder="粘贴完整 Cookie"></textarea></div>',
+    '<div class="fr"><label>Cookie（仅保存在本地后端）</label><textarea id="fCookie" rows="5" style="width:100%;padding:8px;font-family:inherit;font-size:12px" placeholder="粘贴完整 Cookie"></textarea>'+
+      '<div class="hint" style="margin-top:6px">保存后会自动按现有清单刷新现价并重算三线，不会覆盖转债清单或清空价格分；需要拉取新标的或更新评分时请手动点对应按钮。</div></div>',
     'config',null);
 }
 function exportHoldingsCSV(){
@@ -3145,7 +3178,9 @@ document.addEventListener('click',e=>{
   const t=e.target.closest('[data-action]');if(!t)return;
   const a=t.dataset.action;
   if(a==='toggle-sidebar')toggleSidebar();
-  else if(a==='fetch-remote')fetchRemote();
+  else if(a==='fetch-remote')fetchRemote(false);
+  else if(a==='fetch-force')fetchRemote(true);
+  else if(a==='refresh-prices')refreshPrices();
   else if(a==='open-login')window.open('https://www.jisilu.cn/web/data/cb/list','_blank');
   else if(a==='config-cookie')openConfigModal();
   else if(a==='save-params')saveParams();

@@ -375,6 +375,37 @@ def replace_bonds(rows, captured):
     return normalized
 
 
+# 刷新现价时只更新行情与基础字段，不触碰评分与税后收益
+PRICE_COLS = tuple(k for k in FIELDS
+                   if k not in ("id", "amplitude", "vol_score", "ytm_after_tax", "ytm_tax_at"))
+
+
+def refresh_prices(cookie=""):
+    """按现有 bonds 清单刷新现价与行情字段，不增删行、不改动评分与税后收益。"""
+    with db() as conn:
+        existing = {r["code"] for r in conn.execute("SELECT code FROM bonds").fetchall()}
+    if not existing:
+        return {"ok": False, "updated": 0, "total": 0,
+                "message": "库内暂无转债清单，请先手动拉取全量清单"}
+    rows, _, _, _ = fetch_jsl(cookie)
+    hits = []
+    for r in rows:
+        cell = r.get("cell", {})
+        if str(cell.get("bond_id") or "") in existing:
+            hits.append(normalize(cell, 0, now_str()))
+    if not hits:
+        return {"ok": False, "updated": 0, "total": len(existing), "protected": True,
+                "message": "接口未返回库内已有标的（Cookie 可能未生效），原清单与评分已保留"}
+    with db() as conn:
+        sets = ",".join(k + "=?" for k in PRICE_COLS)
+        conn.executemany(
+            "UPDATE bonds SET " + sets + " WHERE code=?",
+            [tuple(x[k] for k in PRICE_COLS) + (x["code"],) for x in hits])
+        conn.commit()
+    return {"ok": True, "updated": len(hits), "total": len(existing),
+            "message": "已按现有清单刷新 %d/%d 只现价，清单与评分保持不变" % (len(hits), len(existing))}
+
+
 SOHU_HIS = "https://q.stock.sohu.com/hisHq"
 SOHU_REFERER = "https://q.stock.sohu.com/"
 SOHU_HEADERS = {
@@ -899,11 +930,21 @@ def api_fetch():
     cfg = load_config()
     cookie = cfg.get("cookie", "").strip()
     captured = now_str()
+    body = request.get_json(silent=True) or {}
     try:
         rows, raw_classic, raw_web, skipped_unlisted = fetch_jsl(cookie)
         if not rows:
             log_fetch_error("jsl_fetch", "", "", "接口未返回数据", "请检查 Cookie 是否失效或接口变更")
             return jresp({"ok": False, "error": "接口未返回数据，请检查 cookie 是否失效"}, 502)
+        # 安全阀：Cookie 未生效时接口可能只返回游客 30 条，禁止全量覆盖已有清单
+        with db() as conn:
+            old_count = conn.execute("SELECT COUNT(*) c FROM bonds").fetchone()["c"]
+        if old_count >= 100 and len(rows) < old_count * 0.6 and not body.get("force"):
+            return jresp({
+                "ok": False, "protected": True, "count": len(rows), "old_count": old_count,
+                "error": (f"接口仅返回 {len(rows)} 条（库内已有 {old_count} 条），疑似 Cookie 未生效或游客模式；"
+                          "已保留原清单与评分。请确认 Cookie 后重试，或用「强制拉取全量清单」覆盖"),
+            }, 409)
         save_snapshot(captured, rows, raw_classic, raw_web, bool(cookie))
         normalized = replace_bonds(rows, captured)
         blocked = sorted({f for r in normalized for f in (r["member_fields"] or "").split(",") if f})
@@ -919,6 +960,18 @@ def api_fetch():
     except Exception as e:
         log_fetch_error("jsl_fetch", "", "", e, JSL_CLASSIC)
         return jresp({"ok": False, "error": f"{type(e).__name__}: {e}"}, 500)
+
+
+@app.route("/api/refresh_prices", methods=["POST"])
+def api_refresh_prices():
+    """按现有清单刷新现价，不增删标的、不改动评分与税后收益。"""
+    cfg = load_config()
+    try:
+        return jresp(refresh_prices(cfg.get("cookie", "").strip()))
+    except Exception as e:
+        log_fetch_error("price_refresh", "", "", e, JSL_CLASSIC)
+        return jresp({"ok": False, "error": f"{type(e).__name__}: {e}",
+                      "message": "刷新现价失败，原清单与评分已保留"}, 500)
 
 
 @app.route("/api/config", methods=["GET", "POST"])
