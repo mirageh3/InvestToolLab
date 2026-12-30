@@ -28,6 +28,7 @@ def _load_local(name):
 dts_db = _load_local("dts_db")
 dts_source = _load_local("dts_source")
 engine = _load_local("dts_engine")
+dts_etf = _load_local("dts_etf")
 
 
 def _init(ctx):
@@ -315,6 +316,53 @@ def _fetch_one(ctx, code, force=False):
     return "ok", len(dates), latest, "+".join(srcs) or "本地缓存"
 
 
+def _etf_map_row(conn, index_code):
+    return conn.execute("SELECT * FROM dts_etf_map WHERE index_code=?",
+                        (index_code,)).fetchone()
+
+
+def _etf_payload(ctx, row, force=False):
+    """读取/计算指定指数绑定的 ETF 股息率；row 为 dts_etf_map 记录。"""
+    if not row or not row["etf_code"]:
+        return {"ok": True, "bound": False}
+    code = row["etf_code"]
+    divs = dts_etf.load_dividends(dts_db.db, code)
+    note = "东财 F10 分红送配（缓存）"
+    if force or not divs:
+        ok, auto_name, fresh, note = dts_etf.fetch_dividends(code)
+        if not ok:
+            return {"ok": False, "bound": True, "etf_code": code, "error": note}
+        divs = fresh
+        dts_etf.save_dividends(dts_db.db, code, fresh)
+        if auto_name and not row["etf_name"]:
+            with dts_db.db() as conn:
+                conn.execute("UPDATE dts_etf_map SET etf_name=? WHERE index_code=?",
+                             (auto_name, row["index_code"]))
+                conn.commit()
+            row = dict(row)
+            row["etf_name"] = auto_name
+    q = dts_etf.fetch_quote(code)
+    now = dts_source.now_bjt()
+    today = now.strftime("%Y-%m-%d")
+    if q:
+        with dts_db.db() as conn:
+            conn.execute("UPDATE dts_etf_map SET last_price=?, price_at=? WHERE index_code=?",
+                         (q["price"], now.strftime("%Y-%m-%d %H:%M"), row["index_code"]))
+            conn.commit()
+    else:
+        cached_px = row["last_price"] if (row["price_at"] or "").startswith(today) else None
+        q = ({"price": cached_px, "name": row["etf_name"] or "",
+              "source": "当日现价缓存", "time": row["price_at"] or ""} if cached_px else None)
+    calc = dts_etf.compute_yield(divs, q["price"] if q else None,
+                                 avg_start=row["avg_start"], avg_end=row["avg_end"])
+    return {"ok": True, "bound": True, "index_code": row["index_code"],
+            "etf_code": code,
+            "etf_name": row["etf_name"] or (q or {}).get("name") or code,
+            "quote": q, "dividend_note": note,
+            "avg_start": row["avg_start"], "avg_end": row["avg_end"],
+            "yield": calc}
+
+
 def handle(action, body, ctx):
     _init(ctx)
     if action == "suggest":
@@ -376,6 +424,7 @@ def handle(action, body, ctx):
             code = dts_source.normalize_code(body.get("code"))
             conn.execute("DELETE FROM dts_indices WHERE code=?", (code,))
             conn.execute("DELETE FROM dts_kline WHERE code=?", (code,))
+            conn.execute("DELETE FROM dts_etf_map WHERE index_code=?", (code,))
             conn.commit()
             return {"ok": True}
 
@@ -409,7 +458,58 @@ def handle(action, body, ctx):
                     "params": p, "explain": engine.explain(dates, closes, p),
                     "day_count": len(dates),
                     "page_url": dts_source.page_url(code),
-                    "official_url": dts_source.official_url(code)}
+                    "official_url": dts_source.official_url(code),
+                    "etf": _etf_payload(ctx, _etf_map_row(conn, code))}
+
+        if action in ("etf_get", "etf_refresh", "etf_set", "etf_clear", "etf_range"):
+            idx = dts_source.normalize_code(body.get("index_code") or body.get("code"))
+            if not idx or not _fund_row(conn, idx):
+                return {"ok": False, "error": "请先选择已跟踪的指数"}
+            if action == "etf_clear":
+                conn.execute("DELETE FROM dts_etf_map WHERE index_code=?", (idx,))
+                conn.commit()
+                return {"ok": True, "bound": False, "index_code": idx}
+            if action == "etf_set":
+                etf_code = dts_source.normalize_code(body.get("etf_code"))
+                if not re.fullmatch(r"\d{6}", etf_code):
+                    return {"ok": False, "error": "ETF 代码应为 6 位数字，如 510880"}
+                ok, auto_name, rows, note = dts_etf.fetch_dividends(etf_code)
+                if not ok:
+                    return {"ok": False, "error": note}
+                etf_name = str(body.get("etf_name") or "").strip() or auto_name or etf_code
+                today = dts_source.now_bjt().date()
+                def_start = dts_etf.minus_years(today, 3).isoformat()
+                def_end = today.isoformat()
+                q = dts_etf.fetch_quote(etf_code)
+                conn.execute(
+                    "INSERT OR REPLACE INTO dts_etf_map"
+                    "(index_code,etf_code,etf_name,avg_start,avg_end,last_price,price_at,updated_at)"
+                    " VALUES(?,?,?,?,?,?,?,?)",
+                    (idx, etf_code, etf_name, def_start, def_end,
+                     q["price"] if q else None,
+                     dts_source.now_bjt().strftime("%Y-%m-%d %H:%M") if q else None,
+                     _now(ctx)))
+                conn.commit()
+                dts_etf.save_dividends(dts_db.db, etf_code, rows)
+                return _etf_payload(ctx, _etf_map_row(conn, idx))
+            row = _etf_map_row(conn, idx)
+            if not row or not row["etf_code"]:
+                return {"ok": True, "bound": False, "index_code": idx}
+            if action == "etf_range":
+                s = str(body.get("start") or "").strip()
+                e = str(body.get("end") or "").strip()
+                try:
+                    datetime.date.fromisoformat(s[:10])
+                    datetime.date.fromisoformat(e[:10])
+                except Exception:
+                    return {"ok": False, "error": "日期格式应为 YYYY-MM-DD"}
+                if s[:10] >= e[:10]:
+                    return {"ok": False, "error": "开始日期必须早于结束日期"}
+                conn.execute("UPDATE dts_etf_map SET avg_start=?, avg_end=?, updated_at=? "
+                             "WHERE index_code=?", (s[:10], e[:10], _now(ctx), idx))
+                conn.commit()
+                row = _etf_map_row(conn, idx)
+            return _etf_payload(ctx, row, force=(action == "etf_refresh"))
 
         if action == "db_stats":
             return {"ok": True, "stats": dts_db.db_stats(),
@@ -430,6 +530,10 @@ def handle(action, body, ctx):
                         ["实时价（沪市）", "腾讯 qt.gtimg.cn", "s_sh / s_sz 前缀"],
                         ["实时价（中证系）", "东财 push2 stock/get", "带偏离校验，防串线脏数据"],
                         ["实时价（恒生系）", "新浪 hq.sinajs.cn", "rt_hk 前缀"],
+                        ["ETF 分红明细", "东财天天基金 F10 fhsp_{code}.html",
+                         "静态直出，每10份派现金，按除息日归集"],
+                        ["ETF 现价", "腾讯 qt.gtimg.cn（新浪/东财兜底）",
+                         "sh/sz 前缀，股息率分母"],
                     ]}
 
     return {"ok": False, "error": "未知动作 " + action}

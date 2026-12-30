@@ -8,7 +8,7 @@ import json
 import sqlite3
 
 _DB_PATH = None
-CLEAN_WHITELIST = {"dts_kline", "dts_quote"}
+CLEAN_WHITELIST = {"dts_kline", "dts_quote", "dts_etf_dividend"}
 
 
 def set_db_path(path):
@@ -53,6 +53,29 @@ def init_tables():
                 source TEXT,
                 captured_at TEXT
             )""")
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS dts_etf_map (
+                index_code TEXT PRIMARY KEY,
+                etf_code TEXT,
+                etf_name TEXT,
+                avg_start TEXT,
+                avg_end TEXT,
+                last_price REAL,
+                price_at TEXT,
+                updated_at TEXT
+            )""")
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS dts_etf_dividend (
+                etf_code TEXT,
+                ex_date TEXT,
+                record_date TEXT,
+                pay_date TEXT,
+                yr INTEGER,
+                per10_cash REAL,
+                per_cash REAL,
+                fetched_at TEXT,
+                PRIMARY KEY(etf_code, ex_date)
+            )""")
         conn.commit()
 
 
@@ -77,7 +100,8 @@ def set_config(key, val):
 def db_stats():
     with db() as conn:
         out = {}
-        for t in ("dts_indices", "dts_kline", "dts_config", "dts_quote"):
+        for t in ("dts_indices", "dts_kline", "dts_config", "dts_quote",
+                  "dts_etf_map", "dts_etf_dividend"):
             out[t] = conn.execute("SELECT COUNT(*) c FROM " + t).fetchone()["c"]
     return out
 

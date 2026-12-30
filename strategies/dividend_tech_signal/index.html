@@ -71,6 +71,21 @@ canvas{display:block;width:100%;height:420px;cursor:crosshair}
 .legend i{display:inline-block;width:12px;height:3px;vertical-align:middle;margin-right:4px;border-radius:2px}
 .paramrow{display:flex;gap:8px;align-items:center;margin-bottom:8px;padding:8px;background:#f9fafb;border-radius:6px}
 .explain{font:12px/1.7 Consolas,Monaco,monospace;background:#f9fafb;border:1px solid var(--line);border-radius:6px;padding:10px;white-space:pre-wrap;color:#374151}
+.etf-box{background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:10px 12px;margin-bottom:10px}
+.etf-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.etf-title{font-weight:700;font-size:13px}
+.etf-kpis{display:flex;gap:10px;flex-wrap:wrap;margin:8px 0}
+.etf-kpi{flex:1;min-width:175px;background:#fff;border:1px solid var(--line);border-radius:6px;padding:8px 10px}
+.etf-kpi .lb{font-size:11px;color:var(--mut)}
+.etf-kpi .v{font-size:19px;font-weight:700;margin:2px 0;color:var(--red)}
+.etf-kpi .v.neutral{color:var(--txt)}
+.etf-kpi .s{font-size:11px;color:var(--mut);line-height:1.45}
+.etf-range{display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:12px;margin:6px 0}
+.etf-quick{cursor:pointer;border:1px solid var(--line);background:#fff;border-radius:4px;padding:2px 7px;font-size:11px;color:var(--pri)}
+.etf-quick:hover{background:#eff6ff}
+.etf-table td,.etf-table th{padding:4px 7px;font-size:11px}
+.etf-detail{margin-top:6px;font-size:11px;color:var(--mut)}
+.etf-detail summary{cursor:pointer;color:var(--pri)}
 </style>
 </head>
 <body>
@@ -143,6 +158,25 @@ canvas{display:block;width:100%;height:420px;cursor:crosshair}
       <label class="hint"><input type="checkbox" id="showLines" checked> 历史卖点虚线</label>
       <label class="hint"><input type="checkbox" id="showMarkers" checked> 历史买卖点标注</label>
       <span class="hint" id="detailSource"></span>
+    </div>
+    <!-- 跟踪 ETF 股息率：展示在价格图表上方 -->
+    <div class="etf-box" id="etfBox">
+      <div class="etf-head">
+        <span class="etf-title">跟踪 ETF 股息率</span>
+        <span class="badge" id="etfBadge">未设置</span>
+        <span class="hint" id="etfHint">输入跟踪该指数的 ETF 代码，按「每份分红 / ETF 现价」计算 · 分红来源：东方财富 F10</span>
+        <button class="btn sm" id="etfSetBtn" style="margin-left:auto">设置跟踪 ETF 代码</button>
+        <button class="btn sm" id="etfClearBtn" style="display:none">解除绑定</button>
+        <button class="btn sm" id="etfRefreshBtn" style="display:none">重抓分红</button>
+      </div>
+      <div class="addrow" id="etfForm" style="display:none;margin:8px 0">
+        <input id="etfCode" placeholder="6 位 ETF 代码，如 510880" maxlength="6" style="width:180px">
+        <input id="etfName" placeholder="备注名称（可留空，自动获取）" style="width:210px">
+        <button class="btn primary" id="etfSave">保存并计算</button>
+        <button class="btn" id="etfCancel">取消</button>
+        <span class="hint" id="etfMsg"></span>
+      </div>
+      <div id="etfBody"></div>
     </div>
     <div class="chartbox"><canvas id="chart"></canvas><div id="tooltip"></div></div>
     <div class="legend" id="legend"></div>

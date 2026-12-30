@@ -244,6 +244,7 @@
     $('#detailQuote').style.display = 'none'; $('#detailOfficial').style.display = 'none';
     $('#detailTable').innerHTML = ''; $('#detailExplain').textContent = '';
     $('#detailSource').textContent = ''; chartData = null; drawChart();
+    renderEtf({bound: false});
   }
 
   async function loadDetail(code) {
@@ -274,9 +275,121 @@
     html += '</tbody>';
     $('#detailTable').innerHTML = html;
     $('#detailExplain').textContent = j.explain || '';
+    renderEtf(j.etf || {bound: false});
     chartData = j;
     drawChart();
   }
+
+  // ---------- 跟踪 ETF 股息率（价格图表上方） ----------
+  const ETF_QUICK = [
+    ['510880', '红利ETF华泰柏瑞'], ['515080', '中证红利ETF招商'],
+    ['512890', '红利低波ETF华泰柏瑞'], ['515180', '红利ETF易方达'],
+    ['159905', '红利ETF工银'], ['515450', '红利低波50ETF']
+  ];
+  const isoDate = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const yearsAgo = n => { const d = new Date(); d.setFullYear(d.getFullYear() - n); return isoDate(d); };
+
+  async function saveEtf(code, name) {
+    const idx = $('#detailSelect').value;
+    if (!idx) return;
+    $('#etfMsg').textContent = '正在抓取分红并计算…';
+    const j = await api('etf_set', {index_code: idx, etf_code: code, etf_name: name || ''});
+    if (!j.ok) { $('#etfMsg').textContent = '设置失败：' + (j.error || '未知错误'); return; }
+    $('#etfMsg').textContent = '';
+    $('#etfForm').style.display = 'none';
+    renderEtf(j);
+  }
+
+  function renderEtf(etf) {
+    const body = $('#etfBody');
+    const bound = !!(etf && etf.bound);
+    $('#etfClearBtn').style.display = bound ? '' : 'none';
+    $('#etfRefreshBtn').style.display = bound ? '' : 'none';
+    $('#etfBadge').textContent = bound ? `${etf.etf_code} · ${etf.etf_name || ''}` : '未设置';
+    if (!bound) {
+      $('#etfForm').style.display = 'none';
+      body.innerHTML = '<div class="hint">尚未绑定跟踪 ETF。点击右上角「设置跟踪 ETF 代码」，或快捷选择：</div>'
+        + '<div class="addrow" style="margin-top:6px">'
+        + ETF_QUICK.map(([c, n]) => `<button class="etf-quick" data-etf="${c}" title="${esc(n)}">${c} ${esc(n)}</button>`).join('')
+        + '</div>';
+      body.querySelectorAll('.etf-quick').forEach(b =>
+        b.addEventListener('click', () => saveEtf(b.dataset.etf, '')));
+      return;
+    }
+    const q = etf.quote || {}, y = etf.yield || {};
+    if (etf.error || y.error) {
+      body.innerHTML = `<div class="hint" style="color:var(--red)">计算失败：${esc(etf.error || y.error)}</div>`;
+      return;
+    }
+    body.innerHTML = `
+      <div class="etf-kpis">
+        <div class="etf-kpi"><div class="lb">近1年股息率（近12个月）</div>
+          <div class="v">${num(y.yield_1y, 2)}%</div>
+          <div class="s">近12个月分红 <b>${num(y.sum_1y, 4)}</b> 元/份（${y.count_1y} 次，${esc(y.cutoff_1y)} 起） ÷ 现价 ${num(q.price, 3)}</div></div>
+        <div class="etf-kpi"><div class="lb">近N年平均股息率（${esc(y.avg_start)} ~ ${esc(y.avg_end)}）</div>
+          <div class="v">${num(y.yield_avg, 2)}%</div>
+          <div class="s">区间总分红 ${num(y.sum_avg, 4)} 元 ÷ ${num(y.avg_months, 1)} 月 × 12 = 年均 ${num(y.annual_avg, 4)} 元 ÷ 现价</div></div>
+        <div class="etf-kpi"><div class="lb">今年已分红金额（${new Date().getFullYear()} 年）</div>
+          <div class="v neutral">${num(y.ytd_amount, 4)} <span style="font-size:12px">元/份</span></div>
+          <div class="s">${y.count_ytd} 次 · 对应股息率 <b style="color:var(--red)">${num(y.yield_ytd, 2)}%</b></div></div>
+        <div class="etf-kpi"><div class="lb">ETF 现价</div>
+          <div class="v neutral">${num(q.price, 3)}</div>
+          <div class="s">${esc(etf.etf_name)} (${esc(etf.etf_code)}) · ${esc(q.source || '')} ${esc(q.time || '')}</div></div>
+      </div>
+      <div class="etf-range">
+        <span class="hint">平均股息率时间段：</span>
+        <input type="date" id="etfStart" value="${esc(y.avg_start)}">
+        <span>~</span>
+        <input type="date" id="etfEnd" value="${esc(y.avg_end)}">
+        <button class="btn sm" id="etfApplyRange">重新计算</button>
+        <span class="hint">快捷：</span>
+        <button class="etf-quick" data-y="1">近1年</button>
+        <button class="etf-quick" data-y="3">近3年</button>
+        <button class="etf-quick" data-y="5">近5年</button>
+        <button class="etf-quick" data-y="all">全部</button>
+        <span class="hint">${esc(etf.dividend_note || '')} · 共 ${y.dividend_count || 0} 次分红</span>
+      </div>
+      <details class="etf-detail"><summary>查看历史分红明细（${(y.records || []).length} 次，每10份派现金）</summary>
+        <table class="etf-table"><thead><tr><th>年份</th><th>权益登记日</th><th>除息日</th><th class="num">每10份派现金</th><th>分红发放日</th></tr></thead><tbody>
+        ${(y.records || []).map(r => `<tr><td>${r.year}年</td><td>${esc(r.record_date || '')}</td><td>${esc(r.ex_date || '')}</td><td class="num">${num(r.per10_cash, 4)} 元</td><td>${esc(r.pay_date || '')}</td></tr>`).join('')}
+        </tbody></table>
+      </details>`;
+    const applyRange = (s, e) => api('etf_range', {index_code: $('#detailSelect').value, start: s, end: e})
+      .then(j => { if (j.ok) renderEtf(j); else alert(j.error || '时间段设置失败'); });
+    $('#etfApplyRange').addEventListener('click', () =>
+      applyRange($('#etfStart').value, $('#etfEnd').value));
+    body.querySelectorAll('.etf-quick[data-y]').forEach(b =>
+      b.addEventListener('click', () => {
+        const v = b.dataset.y;
+        const s = v === 'all' ? '2000-01-01' : yearsAgo(Number(v));
+        $('#etfStart').value = s; $('#etfEnd').value = isoDate(new Date());
+        applyRange(s, isoDate(new Date()));
+      }));
+  }
+
+  $('#etfSetBtn').addEventListener('click', () => {
+    $('#etfForm').style.display = '';
+    $('#etfCode').value = ''; $('#etfName').value = ''; $('#etfMsg').textContent = '';
+    $('#etfCode').focus();
+  });
+  $('#etfCancel').addEventListener('click', () => { $('#etfForm').style.display = 'none'; });
+  $('#etfSave').addEventListener('click', () => {
+    const c = $('#etfCode').value.trim();
+    if (!/^\d{6}$/.test(c)) { $('#etfMsg').textContent = '请输入 6 位 ETF 代码'; return; }
+    saveEtf(c, $('#etfName').value.trim());
+  });
+  $('#etfCode').addEventListener('keydown', e => { if (e.key === 'Enter') $('#etfSave').click(); });
+  $('#etfClearBtn').addEventListener('click', async () => {
+    if (!confirm('确认解除当前指数绑定的跟踪 ETF？')) return;
+    const j = await api('etf_clear', {index_code: $('#detailSelect').value});
+    if (j.ok) renderEtf({bound: false});
+  });
+  $('#etfRefreshBtn').addEventListener('click', async () => {
+    const btn = $('#etfRefreshBtn'); btn.disabled = true;
+    const j = await api('etf_refresh', {index_code: $('#detailSelect').value});
+    btn.disabled = false;
+    if (j.ok) renderEtf(j); else alert(j.error || '重抓分红失败');
+  });
 
   function drawChart() {
     const canvas = $('#chart');
