@@ -117,6 +117,13 @@ cb_strategy_service/
 │  │  ├─ dts_source.py     # 指数K线/实时价多源接口
 │  │  ├─ dts_etf.py        # 跟踪 ETF 分红抓取与股息率计算
 │  │  └─ index.html / app.js / README.md
+│  ├─ dividend_yield_calc/ # 分红率计算器（已启用）
+│  │  ├─ strategy.json     # 策略注册
+│  │  ├─ dyf_engine.py     # 特别分红识别与多口径股息率计算
+│  │  ├─ routes.py         # 标的增删改与计算接口
+│  │  ├─ dyf_db.py         # 数据层（dyf_* 四张表）
+│  │  ├─ dyf_source.py     # 分类识别、四类分红源与现价/净值接口
+│  │  └─ index.html / app.js / README.md
 │  └─ engines/             # v2 算法模块
 │     └─ dual_low_v2.py    # 示例引擎
 └─ data/                   # 运行时自动生成
@@ -140,8 +147,10 @@ cb_strategy_service/
 | `fs_nav` / `fs_estimate` | 可再生 | 历史净值与日内估值缓存，在策略页的数据库清理区可勾选清理 |
 | `dts_indices` / `dts_config` / `dts_etf_map` | 长期保存 | 红利类指数跟踪清单、均线参数、指数↔跟踪 ETF 绑定与时间段，禁止清理 |
 | `dts_kline` / `dts_quote` / `dts_etf_dividend` | 可再生 | 指数历史日K、当日现价与 ETF 分红明细缓存，在策略页的数据库清理区可勾选清理 |
+| `dyf_targets` / `dyf_config` | 长期保存 | 分红率计算器的标的清单、类型与全局参数，禁止清理 |
+| `dyf_dividends` / `dyf_quotes` | 可再生 | 分红明细与现价/净值缓存，在策略页的数据库清理区可勾选清理 |
 
-接口 `GET /api/db/stats` 可查看各表行数、数据库体积与保留策略；「导入 / 导出」页的**数据库状态**卡片展示同样的信息，并可勾选清理临时数据表（采集快照、历史行情、抓取错误日志、评分计算日志）。`POST /api/db/clean` 采用白名单，`positions`（持仓）与 `bonds`（当前快照）禁止清理。基金复式卖出策略通过 `/api/strategy/fund_compound_sell/db_stats` 与 `db_clean` 单独管理 `fs_*` 表（白名单 `fs_nav` / `fs_estimate`）；红利类指数技术买卖点策略通过 `/api/strategy/dividend_tech_signal/db_stats` 与 `db_clean` 管理 `dts_*` 表（白名单 `dts_kline` / `dts_quote` / `dts_etf_dividend`）。
+接口 `GET /api/db/stats` 可查看各表行数、数据库体积与保留策略；「导入 / 导出」页的**数据库状态**卡片展示同样的信息，并可勾选清理临时数据表（采集快照、历史行情、抓取错误日志、评分计算日志）。`POST /api/db/clean` 采用白名单，`positions`（持仓）与 `bonds`（当前快照）禁止清理。基金复式卖出策略通过 `/api/strategy/fund_compound_sell/db_stats` 与 `db_clean` 单独管理 `fs_*` 表（白名单 `fs_nav` / `fs_estimate`）；红利类指数技术买卖点策略通过 `/api/strategy/dividend_tech_signal/db_stats` 与 `db_clean` 管理 `dts_*` 表（白名单 `dts_kline` / `dts_quote` / `dts_etf_dividend`）；分红率计算器通过 `/api/strategy/dividend_yield_calc/db_stats` 与 `db_clean` 管理 `dyf_*` 表（白名单 `dyf_dividends` / `dyf_quotes`）。
 
 ## 扩展策略
 
@@ -151,6 +160,7 @@ cb_strategy_service/
 |---|---|---|---|---|---|
 | **基金复式卖出** | `fund_compound_sell` /「基」 | 策略总览 / 基金净值获取和复式计算 / 参数设置 | 买入标记后做逐档回撤：首档 **10%**、每档递减 **2%**、档位上限 **5**（每支基金与全局参数均可调）；**日内估值**与**盘后净值**两列独立计算、触发红色高亮，只提示不自动卖；手动点卖出记录**比例**（分数如 `1/3`）并按当日净值记录，卖出后重置基准日与档位；当日净值未出时允许先记卖出、事后按卖出日净值回填；已清仓停止计算；卖出与清仓记录均可改可删 | 基金清单手动输入代码/名称并联想入库；历史净值统一 **180 个交易日**，由 `f10/lsjz` 实时接口与 `pingzhongdata` 双源合并并缓存，逐行标注来源及可视化页面跳转；日内估值三级容错（天天基金新版 → dayfund.com.cn → 新浪），涨跌幅按源口径显示、缺失时按估值日前一交易日净值自算；数据存 `fs_funds` / `fs_nav` / `fs_estimate` / `fs_sells` / `fs_config` 五张表，共用 `data/cb_strategy.db` | `strategies/fund_compound_sell/README.md` |
 | **红利类指数技术买卖点** | `dividend_tech_signal` /「红」 | 策略总览 / 指数详情 / 参数调整 | 跟踪指数清单手动添加（默认留空，可一键载入 10 只红利指数）；买点＝现价跌破 **144/175/350 周均线**，卖点＝现价涨超均线 ×(1+**12.5%/15%/30%**)，档位与阈值可在参数调整页增删（最多 5 档）；总览表格展示各档买/卖点线、距达成涨跌幅（正红负绿）与达成情况，点击指数进详情查看 K 线走势、均线实线（买点线）、历史卖点虚线与▲/▼触发标注；详情页价格图表上方支持手动绑定跟踪 ETF 代码，按东财 F10 分红明细展示近1年股息率、近N年平均股息率（时间段可选）与今年已分红金额；首屏读本地缓存秒开，实时价后台静默刷新 | 历史日K以东财 `push2his` 按 3 年分段拉取为主、中证官网补 350 周预热、腾讯/新浪日K按市场兜底；现价东财批量 `ulist.np/get` 优先，叠加逐只实时与日K运行值、当日现价缓存三层容错；交易时段用日内实时价、其余用收盘价；ETF 分红取东财天天基金 F10 `fhsp_{code}.html` 静态页，ETF 现价取腾讯行情（新浪/东财兜底），三项股息率均按每份分红 ÷ 现价计算；支持中证 000/930/932/H 系、深证 399 系、国证 980 系与恒生 HSH 系；数据存 `dts_indices` / `dts_kline` / `dts_quote` / `dts_config` / `dts_etf_map` / `dts_etf_dividend` 六张表，共用 `data/cb_strategy.db` | `strategies/dividend_tech_signal/README.md` |
+| **分红率计算器** | `dividend_yield_calc` /「息」 | 计算总览 / 标的详情 / 参数设置 | 支持**开放基金、ETF、A股、B股**手动添加代码并持久化，自动识别类型且可手动修正；以**常态年度股息率**（剔除特别分红后的近 N 年自然年度均值 ÷ 现价/净值）为主口径，并列中位数年度股息率、**静态股息率**（四类标的均计算）、TTM 股息率、近N年平均（时间段可调）与今年已分红；总览表头点击可按股息率等列排序；**预案参与计算**可开关，特别分红按「近8笔及前后2年邻域中位数 × 倍数」自动识别并支持逐笔手动排除；详情页提供年度分红柱状图与逐笔明细溯源；支持复用主程序自动获取集思录 Cookie，从持仓页增量导入尚未收录的标的 | 开放基金/ETF 分红取东财 F10 `fhsp`，分母为 `f10/lsjz` 最新净值或场内现价；A股分红取新浪分红送配列表；**B股直接取新浪明细页公告披露的 USD/HKD 税前红利（每10股→每股）÷ 腾讯本币现价，不做汇率折算**，官方汇率仅作溯源；数据存 `dyf_targets` / `dyf_dividends` / `dyf_quotes` / `dyf_config` 四张表，共用 `data/cb_strategy.db` | `strategies/dividend_yield_calc/README.md` |
 
 **v3 子文件夹插件（当前方式）**：每个策略一个子文件夹，新增策略只放文件，**永不再改 app.py**。新增插件时在本节摘要表追加一行即可。
 

@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>分红率计算器</title>
+<style>
+:root{--bg:#f5f6f8;--card:#fff;--line:#e5e7eb;--txt:#1f2937;--mut:#6b7280;--pri:#2563eb;--brand:#dc2626;--red:#dc2626;--redbg:#fee2e2;--grn:#16a34a;--grnbg:#dcfce7;--org:#d97706;--orgbg:#fef3c7}
+*{box-sizing:border-box}html,body{height:100%}body{margin:0;background:var(--bg);color:var(--txt);font:14px/1.5 -apple-system,"Microsoft YaHei",sans-serif;display:flex;flex-direction:column}
+.body{display:flex;flex:1;min-height:0}
+aside{width:216px;flex-shrink:0;background:#fff;border-right:1px solid var(--line);padding:15px 12px;overflow-y:auto;transition:width .18s,padding .18s}
+aside.collapsed{width:62px;padding:14px 8px}
+.side-head{display:flex;align-items:center;justify-content:space-between;padding:0 3px 8px 9px}
+aside.collapsed .side-head{justify-content:center;padding:0 0 10px}
+.sec-t{font-size:11px;color:var(--mut);font-weight:700;letter-spacing:1px;padding:0 9px;margin:8px 0 9px;text-transform:uppercase}
+.side-head .sec-t{margin:0;padding:0}
+.collapse-btn{border:1px solid var(--line);background:#fff;border-radius:6px;width:24px;height:24px;cursor:pointer;color:var(--mut);font-size:14px;line-height:1;display:grid;place-items:center;flex-shrink:0}
+.collapse-btn:hover{color:var(--brand);border-color:var(--brand)}
+.strat{display:flex;align-items:center;gap:9px;padding:10px;border-radius:8px;cursor:pointer;margin-bottom:4px;border:1px solid transparent}
+.strat:hover{background:#f8fafc}.strat.active{background:#fef2f2;border-color:#fecaca}
+.strat .ic{width:26px;height:26px;border-radius:6px;background:#eef2ff;color:#4f46e5;display:grid;place-items:center;font-size:12px;font-weight:700;flex-shrink:0}
+.strat.active .ic{background:var(--brand);color:#fff}
+.strat .nm{font-weight:600;font-size:13px}.strat .ds{font-size:11px;color:var(--mut)}
+.tag{display:inline-block;font-size:10px;padding:1px 6px;border-radius:4px;background:#f1f5f9;color:var(--mut);margin-left:auto}
+.tag.on{background:#dcfce7;color:#15803d}
+.divider{height:1px;background:var(--line);margin:14px 9px}
+aside.collapsed .sec-t,aside.collapsed .strat .txt,aside.collapsed .tag,aside.collapsed .divider{display:none}
+aside.collapsed .strat{justify-content:center;padding:9px 0}
+.side-foot{font-size:11px;color:var(--mut);padding:6px 9px}
+aside.collapsed .side-foot{display:none}
+header{background:#fff;border-bottom:1px solid var(--line);padding:12px 20px;display:flex;align-items:center;gap:12px}
+header h1{font-size:17px;margin:0}header .sub{color:var(--mut);font-size:12px}
+header a{color:var(--pri);text-decoration:none;margin-left:auto;font-size:13px}
+nav{display:flex;gap:4px;padding:0 20px;background:#fff;border-bottom:1px solid var(--line)}
+nav .tab{padding:10px 18px;cursor:pointer;border-bottom:2px solid transparent;font-size:13px;color:var(--mut)}
+nav .tab.active{color:var(--pri);border-bottom-color:var(--pri);font-weight:600}
+main{padding:16px 20px;max-width:1600px;margin:0 auto;flex:1;min-width:0;overflow-y:auto;width:100%}
+.view{display:none}.view.active{display:block}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:14px 16px;margin-bottom:14px}
+.ch{display:flex;align-items:center;gap:8px;font-weight:600;margin-bottom:10px;flex-wrap:wrap}
+.badge{background:#eff6ff;color:var(--pri);font-size:11px;padding:2px 8px;border-radius:10px;font-weight:600}
+.hint{color:var(--mut);font-size:12px;font-weight:400}
+.kpis{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+.kpi{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px 16px;min-width:150px;flex:1}
+.kpi.main{border-color:#fecaca;background:#fff7f7}
+.kpi .lb{color:var(--mut);font-size:12px}.kpi .v{font-size:22px;font-weight:700;margin:4px 0;color:var(--red)}
+.kpi .v.neutral{color:var(--txt)}.kpi .s{color:var(--mut);font-size:11px;line-height:1.45}
+button,.btn{border:1px solid var(--line);background:#fff;color:var(--txt);padding:5px 10px;border-radius:5px;cursor:pointer;font-size:12px}
+button:hover,.btn:hover{border-color:var(--pri);color:var(--pri)}
+.btn.primary{background:var(--pri);color:#fff;border-color:var(--pri)}.btn.primary:hover{background:#1d4ed8;color:#fff}
+.btn.danger{color:var(--red);border-color:#fecaca}.btn.sm{padding:3px 8px;font-size:11px}
+input,select{border:1px solid var(--line);border-radius:5px;padding:5px 8px;font-size:13px;background:#fff}
+input[type=number]{width:88px}
+table{width:100%;border-collapse:collapse;font-size:12px}
+th,td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
+th{background:#f9fafb;color:var(--mut);font-weight:600}
+th.sortable{cursor:pointer;user-select:none}th.sortable:hover{background:#eff6ff;color:var(--pri)}
+td.num,th.num{text-align:right}
+.tag.ok{background:#dcfce7;color:var(--grn)}.tag.warn{background:#fef3c7;color:var(--org)}.tag.err{background:#fee2e2;color:var(--red)}.tag.plan{background:#e0f2fe;color:#0369a1}
+.addrow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.suggest{position:absolute;background:#fff;border:1px solid var(--line);border-radius:5px;z-index:20;max-height:260px;overflow:auto;box-shadow:0 4px 12px rgba(0,0,0,.1);min-width:340px}
+.suggest div{padding:6px 10px;cursor:pointer;font-size:12px}.suggest div:hover{background:#eff6ff}
+.rel{position:relative}.scroll{max-height:520px;overflow:auto}
+.chartbox{position:relative;width:100%;overflow:hidden;border:1px solid var(--line);border-radius:6px;background:#fff}
+canvas{display:block;width:100%;height:300px;cursor:default}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:11px;color:var(--mut);margin-top:8px;align-items:center}
+.paramrow{display:flex;gap:8px;align-items:center;margin-bottom:8px;padding:8px;background:#f9fafb;border-radius:6px;flex-wrap:wrap}
+.explain{font:12px/1.7 Consolas,Monaco,monospace;background:#f9fafb;border:1px solid var(--line);border-radius:6px;padding:10px;white-space:pre-wrap;color:#374151}
+.red{color:var(--red);font-weight:700}.grn{color:var(--grn)}.mut{color:var(--mut)}
+</style>
+</head>
+<body>
+<header>
+  <h1>分红率计算器</h1>
+  <span class="sub" id="subtitle">开放基金 / ETF / A股 / B股 · 常态年度股息率 · 特别分红识别</span>
+  <a href="/">← 返回主服务</a>
+</header>
+<div class="body">
+<aside id="sidebar">
+  <div class="side-head">
+    <span class="sec-t">策略列表</span>
+    <button class="collapse-btn" id="collapseBtn" title="收缩菜单">«</button>
+  </div>
+  <div id="strategyList"></div>
+  <div class="divider"></div>
+  <div class="side-foot">点击左侧策略可切换；本策略高亮显示。</div>
+</aside>
+<main>
+<nav>
+  <div class="tab active" data-view="overview">计算总览</div>
+  <div class="tab" data-view="detail">标的详情</div>
+  <div class="tab" data-view="params">参数设置</div>
+</nav>
+
+<!-- 计算总览 -->
+<section class="view active" id="view-overview">
+  <div class="kpis" id="kpis"></div>
+  <div class="card">
+    <div class="ch">添加跟踪标的 <span class="hint">输入代码或名称，自动识别类型；代码段重叠时可手动修正</span></div>
+    <div class="addrow rel">
+      <input id="addKey" placeholder="如 510880 / 110011 / 600036 / 900932 / 200550" style="min-width:300px" autocomplete="off">
+      <select id="addKind" title="标的类型">
+        <option value="">自动识别</option>
+        <option value="oef">开放基金</option>
+        <option value="etf">ETF</option>
+        <option value="ashare">A股</option>
+        <option value="bshare">B股</option>
+      </select>
+      <label class="hint"><input type="checkbox" id="addPlan"> 预案参与计算</label>
+      <button class="btn primary" id="addBtn">添加并计算</button>
+      <span class="hint" id="addMsg"></span>
+      <div class="suggest" id="suggestBox" style="display:none"></div>
+    </div>
+  </div>
+  <div class="card">
+    <div class="ch">数据刷新 <span class="hint" id="refreshHint"></span></div>
+    <div class="addrow">
+      <button class="btn primary" id="refreshAll">刷新全部现价与分红</button>
+      <span class="hint" id="refreshMsg"></span>
+    </div>
+  </div>
+  <div class="card">
+    <div class="ch">分红率总览 <span class="badge" id="targetCount">0</span>
+      <span class="hint">点击标的行进入详情；点击首行表头可按股息率等列排序（默认按常态年度股息率降序）</span></div>
+    <div class="scroll"><table id="overviewTable"></table></div>
+  </div>
+</section>
+
+<!-- 标的详情 -->
+<section class="view" id="view-detail">
+  <div class="card">
+    <div class="ch">
+      <span>标的详情</span>
+      <select id="detailSelect" style="min-width:230px"></select>
+      <span id="detailPrice" class="hint"></span>
+      <a id="detailPage" target="_blank" rel="noopener">行情/基金页 ↗</a>
+    </div>
+    <div class="addrow" style="margin-bottom:8px">
+      <label class="hint"><input type="checkbox" id="optPlan"> 预案参与计算</label>
+      <label class="hint"><input type="checkbox" id="optExSpecial" checked> 剔除特别分红</label>
+      <label class="hint">常态年数：</label>
+      <select id="optYears"><option value="2">2 年</option><option value="3" selected>3 年</option><option value="5">5 年</option><option value="10">10 年</option></select>
+      <span class="hint">时间段：</span>
+      <input type="date" id="optStart"><span>~</span><input type="date" id="optEnd">
+      <button class="btn sm" id="applyOpt">应用并重算</button>
+      <button class="btn sm" id="refreshOne">重抓分红与现价</button>
+      <span class="hint" id="detailMsg"></span>
+    </div>
+    <div class="kpis" id="detailKpis"></div>
+    <div class="chartbox"><canvas id="yearChart"></canvas></div>
+    <div class="legend" id="chartLegend"></div>
+  </div>
+  <div class="card">
+    <div class="ch">历史分红明细 <span class="badge" id="divCount">0</span>
+      <span class="hint">勾选「排除」可手动剔除任意一笔；特别分红按近 8 笔与前后 2 年双基准自动识别</span></div>
+    <div class="scroll"><table id="divTable"></table></div>
+  </div>
+  <div class="card">
+    <div class="ch">口径与计算溯源</div>
+    <div class="explain" id="detailExplain"></div>
+  </div>
+</section>
+
+<!-- 参数设置 -->
+<section class="view" id="view-params">
+  <div class="card">
+    <div class="ch">全局默认参数 <span class="hint">影响新添加标的与特别分红识别；已添加标的的预案开关与常态年数可在详情页单独设置</span></div>
+    <div class="paramrow">
+      <label class="hint">特别分红倍数阈值（× 近 8 笔及邻域中位数）：</label>
+      <input type="number" id="pMult" min="1.1" max="10" step="0.1" value="2.0">
+      <label class="hint">默认常态年数：</label>
+      <select id="pYears"><option value="2">2 年</option><option value="3" selected>3 年</option><option value="5">5 年</option><option value="10">10 年</option></select>
+      <label class="hint"><input type="checkbox" id="pPlan"> 默认预案参与</label>
+      <label class="hint"><input type="checkbox" id="pExSpecial" checked> 默认剔除特别分红</label>
+    </div>
+    <div class="addrow">
+      <button class="btn primary" id="saveParams">保存全局参数并重算</button>
+      <span class="hint" id="paramMsg"></span>
+    </div>
+  </div>
+  <div class="card">
+    <div class="ch">口径说明</div>
+    <div class="explain">【一、分类、数据源与分母】
+1. 分类识别：东财搜索 suggest 的 Classify 判定开放基金(OTCFUND)/ETF(Fund)/A股(AStock)/B股(BStock)，添加时自动识别并可手动修正；代码段重叠时以手动选择为准。
+2. 分红明细：开放基金/ETF 取东财天天基金 F10 fhsp（每10份派现金÷10）；A股取新浪分红送配列表（每10股派息税前 RMB÷10，含进度与除息日）；B股逐笔取新浪明细页公告披露的「税前红利（报价币种）」（每10股→每股，USD/HKD），不做汇率折算，官方外币折算汇率仅供溯源，个别老记录公告明细不可达时按除息日历史汇率（周末回溯最近交易日）推算原币并标注，仍不可得则不计入。
+3. 分母：开放基金用 f10/lsjz 最新单位净值（T-1）；ETF/A股/B股用腾讯行情现价（新浪/东财兜底）。B股按自身交易币种 USD/HKD 计价，禁止折人民币；每笔分红与现价/净值同币种直接相除。
+4. 数据清洗：新浪个别行列错位（把股本数当派息）按进度白名单与每10股派息≤500双重校验剔除；仅统计现金分红，不含送股、转增。
+
+【二、六项输出指标（口径均为 报价币种每股/每份分红 ÷ 现价或净值 × 100%）】
+5. 常态年度股息率（主口径）：按除息日所属自然年度汇总每股分红，取最近 N 个自然年度（默认3年，无分红年份按0计）均值 ÷ 现价，即 sum(近N年度分红)/N ÷ 现价。
+6. 中位数年度股息率：与常态年度同一组最近 N 个自然年度分红，取中位数 ÷ 现价；用于抗个别异常年份对均值的拉偏，作为稳健性参考。
+7. 近1年（TTM）股息率：最近12个月实际除息（today-1年 &lt; 除息日 ≤ today）每股分红合计 ÷ 现价；仅含已除息分红，页面另给「含特别分红 TTM」对照值。
+8. 近N年平均股息率：手动起止日期区间（默认近3年）按归属日汇总总分红 ÷ 月数 × 12 ÷ 现价，月数=(结束-开始).days / 30.4375；与红利ETF策略口径一致。
+9. 今年已分红金额：本年度实际除息每股/每份分红合计（金额），并附对应股息率＝合计 ÷ 现价。
+10. 静态股息率：最近一个完整自然年度（当前年份-1，即最新年报年度）实际除息每股/每份分红合计 ÷ 现价；开放基金/ETF/A股/B股四类均计算并在总览与详情展示。B股按既定要求静态与TTM双口径并列。
+
+【三、识别与过滤规则（适用于上述全部指标）】
+11. 特别分红自动识别：同时超过「近8笔已实施分红 RMB 每股中位数 × 阈值」与「前后2年邻域中位数 × 阈值」的派息自动标记为特别分红；阈值默认2倍、参数页可调，至少3笔有效样本才启用。双基准避免分红水平趋势性变化或早年小额分红造成误判。默认从所有口径剔除特别分红，可全局关闭；明细表支持逐笔手动排除/恢复，重抓分红时保留排除标记。
+12. 预案参与开关：默认关闭。开启后预案（进度非「实施」或除息日晚于今日）按公告日归属年度/时间段，参与「常态年度」「中位数年度」「近N年平均」；「TTM」「今年已分红」「静态股息率」始终只统计实际除息，不混淆预期与到手现金流。
+13. 手动排除：明细表逐笔勾选排除，写入 dyf_dividends.excluded；已排除记录不参与任何口径计算。
+
+【四、展示与排序】
+14. 总览表点击首行表头可按股息率等列排序，默认按常态年度股息率降序，无数据单元格恒排末尾；详情年度柱状图柱高为计入口径的自然年度合计，特别分红年度以红色与★标示。</div>
+  </div>
+  <div class="card">
+    <div class="ch">数据源说明</div>
+    <table id="sourceTable"></table>
+  </div>
+  <div class="card">
+    <div class="ch">集思录持仓增量导入 <span class="hint" id="jslCookieState"></span></div>
+    <div class="addrow" style="margin-bottom:8px">
+      <span class="hint">持仓地址：</span>
+      <input id="jslUrl" value="https://www.jisilu.cn/web/positions/117365" style="min-width:330px">
+      <button class="btn" id="jslLoginBtn">自动获取集思录 Cookie</button>
+      <a href="https://www.jisilu.cn/web/positions/117365" target="_blank" rel="noopener">打开持仓页 ↗</a>
+      <span class="hint" id="jslLoginMsg"></span>
+    </div>
+    <div class="addrow" style="margin-bottom:8px">
+      <span class="hint">导入类别：</span>
+      <label class="hint"><input type="checkbox" class="jsl-grp" value="F" checked> 基金（F）</label>
+      <label class="hint"><input type="checkbox" class="jsl-grp" value="S" checked> A股股票（S）</label>
+      <label class="hint"><input type="checkbox" class="jsl-grp" value="C"> 可转债（C，付息非分红）</label>
+      <span class="hint">港股（H）暂不支持</span>
+    </div>
+    <div class="addrow">
+      <button class="btn" id="jslPreviewBtn">预览待导入标的</button>
+      <button class="btn primary" id="jslImportBtn">增量导入持仓标的</button>
+      <span class="hint" id="jslImportMsg"></span>
+    </div>
+    <div id="jslPreviewBox" style="margin-top:8px"></div>
+  </div>
+  <div class="card">
+    <div class="ch">数据库状态与清理 <span class="hint">跟踪清单与参数长期保留，仅分红与现价缓存可清理</span></div>
+    <div class="addrow" id="dbStats"></div>
+    <div class="addrow" style="margin-top:10px">
+      <button class="btn danger" id="cleanCache">清理分红与现价缓存</button>
+      <button class="btn" id="refreshDb">刷新状态</button>
+    </div>
+  </div>
+</section>
+</main>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,8 @@
+{
+  "id": "dividend_yield_calc",
+  "name": "分红率计算器",
+  "desc": "开放基金 / ETF / A股 / B股 · 常态年度与TTM分红率 · 特别分红识别",
+  "icon": "息",
+  "enabled": true,
+  "views": ["overview", "detail", "params"]
+}
