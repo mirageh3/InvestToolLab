@@ -6,7 +6,7 @@ import sqlite3
 from pathlib import Path
 
 DB_PATH = None
-CLEAN_WHITELIST = {"rs_financial"}
+CLEAN_WHITELIST = {"rs_financial", "rs_pe"}
 
 
 def set_db_path(path):
@@ -67,6 +67,15 @@ def init_tables():
                 started_at TEXT,
                 updated_at TEXT,
                 finished_at TEXT
+            )""")
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS rs_pe (
+                code TEXT PRIMARY KEY,
+                trade_date TEXT,
+                close_price REAL,
+                pe_static REAL,
+                pe_ttm REAL,
+                fetched_at TEXT
             )""")
         conn.execute("INSERT OR IGNORE INTO rs_task(id, status, message) VALUES(1, 'idle', '尚未启动')")
         cols = {r[1] for r in conn.execute("PRAGMA table_info(rs_stocks)").fetchall()}
@@ -187,10 +196,27 @@ def update_task(**fields):
         conn.commit()
 
 
+def save_pe(rows, now_s):
+    """rows: [{code, trade_date, close_price, pe_static, pe_ttm}]"""
+    with db() as conn:
+        conn.execute("DELETE FROM rs_pe")
+        conn.executemany(
+            "INSERT OR REPLACE INTO rs_pe(code,trade_date,close_price,pe_static,pe_ttm,fetched_at)"
+            " VALUES(?,?,?,?,?,?)",
+            [(r["code"], r.get("trade_date", ""), r.get("close_price"),
+              r.get("pe_static"), r.get("pe_ttm"), now_s) for r in rows])
+        conn.commit()
+
+
+def pe_map():
+    with db() as conn:
+        return {r["code"]: dict(r) for r in conn.execute("SELECT * FROM rs_pe").fetchall()}
+
+
 def db_stats():
     out = {}
     with db() as conn:
-        for t in ("rs_stocks", "rs_financial", "rs_task", "rs_config"):
+        for t in ("rs_stocks", "rs_financial", "rs_task", "rs_config", "rs_pe"):
             try:
                 out[t] = conn.execute("SELECT COUNT(*) FROM " + t).fetchone()[0]
             except Exception:

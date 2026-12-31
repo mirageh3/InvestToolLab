@@ -7,7 +7,7 @@
 | 文件 | 作用 |
 |---|---|
 | `strategy.json` | 策略注册（enabled:true，侧栏显示「R」） |
-| `rs_db.py` | 数据层：`rs_stocks` / `rs_financial` / `rs_task` / `rs_config` 四张表，共用 `data/cb_strategy.db` |
+| `rs_db.py` | 数据层：`rs_stocks` / `rs_financial` / `rs_pe` / `rs_task` / `rs_config` 五张表，共用 `data/cb_strategy.db` |
 | `rs_source.py` | 全量 A股名单、东财财务数据抓取、随机间隔与失败退避 |
 | `rs_engine.py` | 全量年报 ROCE、近3/5年平均与 TTM ROCE 计算 |
 | `rs_worker.py` | 后台线程管理器（模块单例，跨请求持续运行，断点续跑） |
@@ -21,10 +21,13 @@
 | 全量 A股名单 | `RPT_F10_BASIC_ORGINFO` | `SECURITY_TYPE` 以「A股」结尾且 6 位数字代码（含沪深主板/创业/科创/风险警示与北交所），按 `EM2016` 一级行业「金融」剔除银行、证券、保险、多元金融约 124 只，约 5830 只 |
 | 营业利润 | `RPT_F10_FINANCE_GINCOME` | `OPERATE_PROFIT`，分页拉全历史报告期 |
 | 总资产、流动负债 | `RPT_F10_FINANCE_GBALANCE` | `TOTAL_ASSETS`、`TOTAL_CURRENT_LIAB`，分页拉全历史报告期 |
+| 静态 PE / TTM PE | `RPT_VALUEANALYSIS_DET` | 按最新交易日 `TRADE_DATE` 批量分页（约 12 页、覆盖 5585 只）取 `PE_LAR`（静态 PE）、`PE_TTM`（TTM PE）与 `CLOSE_PRICE`，缓存到 `rs_pe` |
 
 按 `SECUCODE`（600519.SH / 000651.SZ / 920183.BJ）查询，无 5 年或 10 年截断；财务数据按报告期合并存入 `rs_financial`。
 
 **金融类排除**：银行、证券、保险、多元金融在东财通用企业资产负债表 `RPT_F10_FINANCE_GBALANCE` 中无数据，ROCE 分母（总资产 − 流动负债）口径不适用，抓取会报「返回数据为空」，故在名单阶段按 `EM2016` 一级「金融」直接剔除，不再产生失败日志。旧版名单（无 `industry` 列）在后台启动时自动刷新为新名单，并保留非金融标的已完成进度、清除金融类历史失败记录。
+
+**PE 快照**：后台任务启动或点击「刷新 PE 快照」时，按最新交易日批量拉取全市场 `PE_LAR` / `PE_TTM`（约 12 页、20 秒），缓存到 `rs_pe`，无需逐只请求，不增加反爬压力。
 
 ## 计算口径
 
@@ -36,19 +39,19 @@
 
 ## 反爬与后台机制
 
-- **限速与伪装**：单线程串行；每只股票抓取前按 `min_delay~max_delay`（默认 2.0~4.5 秒）随机间隔，两表之间按 `inner_delay_min~inner_delay_max`（默认 0.6~1.5 秒）随机间隔；随机 User-Agent 与 Referer、`Connection: close`；失败按 `retry_base × 2^n` 加随机抖动退避重试（默认 3 次）；全部跑完自动重跑失败标的最多 2 轮。按默认参数全量 5583 只预计约 8~10 小时。
+- **限速与伪装**：单线程串行；每只股票抓取前按 `min_delay~max_delay`（默认 2.0~4.5 秒）随机间隔，两表之间按 `inner_delay_min~inner_delay_max`（默认 0.6~1.5 秒）随机间隔；随机 User-Agent 与 Referer、`Connection: close`；失败按 `retry_base × 2^n` 加随机抖动退避重试（默认 3 次）；全部跑完自动重跑失败标的最多 2 轮。按默认参数全量 5830 只预计约 8~10 小时。
 - **后台持续运行**：主程序每次请求会重新加载 routes.py，因此后台线程与状态放在通过 `sys.modules` 缓存的 `rs_worker.py` 单例中，任务与进度持久化在 SQLite；刷新或关闭页面不影响后台运行，重新打开后可点「加载总览」查看结果，状态每 3 秒自动同步。
-- **断点续跑**：暂停、停止或服务进程重启后，进度保留在数据库；点「继续断点续跑」从下一只 `status='pending'` 的标的继续，已完成的跳过。`rs_financial` 为可再生缓存，清理后重置进度可全量重跑。
+- **断点续跑**：暂停、停止或服务进程重启后，进度保留在数据库；点「继续断点续跑」从下一只 `status='pending'` 的标的继续，已完成的跳过。`rs_financial` / `rs_pe` 为可再生缓存，清理后重置进度可全量重跑（PE 快照也可单独点「刷新 PE 快照」更新）。
 
 ## 页面结构
 
-- **筛选总览**：后台任务控制（启动 / 暂停 / 继续 / 停止 / 刷新名单 / 加载总览）、进度条与统计（总数、已处理、成功、失败、无数据、已耗时、预计剩余）；五张 KPI 卡；关键词、四档 ROCE 阈值与**自定义「近N年年报 ROCE≥M%」筛选**（N 可设 1~20，M 自定义，支持「逐年均 ≥」即连续 N 年每年达标与「平均值 ≥」两种口径，年报不足 N 年视为不满足，与其他条件叠加）、仅已计算/仅达标、导出 CSV；总览表展示代码、名称、市场、状态、TTM ROCE 及报告期、最新年报 ROCE 及年度、近3年平均、近5年平均、年报数、最早年报，点击表头排序，点击代码或「明细」进入个股明细。
+- **筛选总览**：后台任务控制（启动 / 暂停 / 继续 / 停止 / 刷新名单 / 刷新 PE 快照 / 加载总览）、进度条与统计（总数、已处理、成功、失败、无数据、已耗时、预计剩余）；五张 KPI 卡；关键词、四档 ROCE 阈值、**自定义「近N年年报 ROCE≥M%」筛选**（N 可设 1~20，M 自定义，支持「逐年均 ≥」与「平均值 ≥」两种口径）、**「静态 PE ≤ X」与「TTM PE ≤ X」两个独立筛选条件**（各独立开关与阈值，均为 AND 逻辑，仅取正 PE、亏损股不计入）、仅已计算/仅达标、应用筛选/清空条件/导出 CSV；总览表展示代码、名称、状态、TTM ROCE 及报告期、最新年报 ROCE 及年度、近3年平均、近5年平均、静态 PE、TTM PE、年报数、最早年报，点击表头排序，点击代码或「明细」进入个股明细。
 - **个股明细**：TTM / 最新年报 / 近3年 / 近5年四项 KPI，TTM 计算过程拆解（TTM营业利润公式、投入资本、除法结果），全量年报逐年明细表（营业利润、总资产、流动负债、投入资本、ROCE），附东财 F10 与「跳转分红率明细 ↗」按钮（链接 `/strategy/dividend_yield_calc/index.html?code=<代码>`，分红率计算器详情页亦可反向跳转；未收录标的在分红率端按需计算并缓存，不进入其总览清单）。
 - **参数设置**：随机间隔、两表间隔、重试次数与退避、超时、默认达标阈值、预计耗时估算、口径与运行说明、**失败日志（列出失败代码、名称、具体原因与时间，支持刷新与「重跑失败项」）**、数据库状态与缓存清理。
 
 ## 接口动作
 
-`status` / `start` / `resume` / `pause` / `stop` / `reset` / `refresh_universe` / `overview` / `detail` / `failed_list` / `retry_failed` / `params_get` / `params_update` / `db_stats` / `db_clean`，统一走 `/api/strategy/roce_screener/<action>`。
+`status` / `start` / `resume` / `pause` / `stop` / `reset` / `refresh_universe` / `pe_refresh` / `overview` / `detail` / `failed_list` / `retry_failed` / `params_get` / `params_update` / `db_stats` / `db_clean`，统一走 `/api/strategy/roce_screener/<action>`。
 
 ## 失败日志与按需明细
 
@@ -57,4 +60,4 @@
 
 ## 验证
 
-已通过语法检查、主程序插件契约模拟（routes.py 重复加载后后台线程仍存活、进度延续）、后台启动/暂停/继续/停止与全量名单拉取（5583 只）测试；600519 贵州茅台 TTM ROCE 算出 40.71%，与既有筛选笔记 40.7% 一致；000002 万科A 全量 34 个年报（1992–2025）逐年明细正常展示。
+已通过语法检查、主程序插件契约模拟（routes.py 重复加载后后台线程仍存活、进度延续）、后台启动/暂停/继续/停止与全量名单拉取（剔除金融类后 5830 只）测试；600519 贵州茅台 TTM ROCE 算出 40.71%，与既有筛选笔记 40.7% 一致；000002 万科A 全量 34 个年报（1992–2025）逐年明细正常展示；估值快照批次拉取 2026-12-30 全市场 5585 只 PE 用时 20.8 秒，600519 静态 PE 23.81、TTM PE 23.86。

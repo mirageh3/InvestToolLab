@@ -72,13 +72,22 @@ def handle(action, body, ctx):
             fin = {}
             for r in conn.execute("SELECT * FROM rs_financial").fetchall():
                 fin.setdefault(r["code"], []).append(dict(r))
+        pes = rs_db.pe_map()
         p = rs_db.get_params()
         items = []
         for s in stocks:
             calc = rs_engine.compute(fin.get(s["code"], []))
-            items.append(rs_engine.overview_row(s, calc))
-        return {"ok": True, "items": items, "params": p,
+            row = rs_engine.overview_row(s, calc)
+            pe = pes.get(s["code"], {})
+            row.update({"pe_static": pe.get("pe_static"), "pe_ttm": pe.get("pe_ttm"),
+                        "pe_date": pe.get("trade_date"), "pe_close": pe.get("close_price")})
+            items.append(row)
+        pe_date = max((x.get("trade_date") for x in pes.values() if x.get("trade_date")), default="")
+        return {"ok": True, "items": items, "params": p, "pe_date": pe_date,
                 "task": rs_db.task_row(), "worker_alive": rs_worker.is_alive()}
+
+    if action == "pe_refresh":
+        return rs_worker.refresh_pe(ctx)
 
     if action == "detail":
         raw = str(body.get("code") or "").strip().upper()
@@ -113,7 +122,10 @@ def handle(action, body, ctx):
         elif not _is_stock_code(code):
             note = "开放基金/ETF 不适用 ROCE 指标"
         calc = rs_engine.compute(rows)
+        pe = rs_db.pe_map().get(code, {})
         return {"ok": True, "stock": s, "in_universe": in_universe, "note": note, **calc,
+                "pe_static": pe.get("pe_static"), "pe_ttm": pe.get("pe_ttm"),
+                "pe_date": pe.get("trade_date"), "pe_close": pe.get("close_price"),
                 "f10_url": "https://emweb.securities.eastmoney.com/PC_HSF10/NewFinanceAnalysis/Index?type=web&code=" + sec,
                 "dyf_url": "/strategy/dividend_yield_calc/index.html?code=" + code}
 

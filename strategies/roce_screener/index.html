@@ -59,6 +59,13 @@ td.num,th.num{text-align:right}
 th.ctr,td.ctr{text-align:center}
 .addrow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .scroll{max-height:560px;overflow:auto}
+.resizable{display:flex;flex-direction:column;height:60vh;min-height:220px}
+.resizable .scroll{flex:1;min-height:0;max-height:none;overflow:auto}
+#overviewTable{border-collapse:separate;border-spacing:0}
+#overviewTable thead th{position:sticky;top:0;z-index:2;background:#f9fafb;box-shadow:inset 0 -1px 0 var(--line)}
+.resize-handle{height:10px;flex-shrink:0;cursor:ns-resize;display:grid;place-items:center;user-select:none;border:1px solid var(--line);border-top:0;border-radius:0 0 6px 6px;background:#fafafa}
+.resize-handle::after{content:"";width:38px;height:3px;border-radius:2px;background:#cbd5e1}
+.resize-handle:hover::after{background:var(--pri)}
 .progress{height:10px;background:#e5e7eb;border-radius:6px;overflow:hidden;margin:8px 0}
 .progress>i{display:block;height:100%;background:var(--pri);width:0;transition:width .3s}
 .paramrow{display:flex;gap:8px;align-items:center;margin-bottom:8px;padding:8px;background:#f9fafb;border-radius:6px;flex-wrap:wrap}
@@ -98,6 +105,7 @@ th.ctr,td.ctr{text-align:center}
       <button class="btn" id="resumeBtn">继续断点续跑</button>
       <button class="btn danger" id="stopBtn">停止</button>
       <button class="btn" id="universeBtn">刷新A股名单</button>
+      <button class="btn" id="peRefreshBtn">刷新 PE 快照</button>
       <button class="btn" id="loadOverviewBtn">加载总览</button>
       <span class="hint" id="taskOpMsg"></span>
     </div>
@@ -131,11 +139,21 @@ th.ctr,td.ctr{text-align:center}
       <input type="number" id="qYearsM" step="1" value="20" style="width:72px">
       <span class="hint">%（逐年均＝连续 N 年每年达标；年报不足 N 年视为不满足；与上方条件叠加）</span>
     </div>
+    <div class="addrow" style="margin-top:8px">
+      <label class="hint"><input type="checkbox" id="qPeStaticOn"> 静态 PE ≤</label>
+      <input type="number" id="qPeStaticX" step="1" value="20" style="width:80px">
+      <label class="hint" style="margin-left:14px"><input type="checkbox" id="qPeTtmOn"> TTM PE ≤</label>
+      <input type="number" id="qPeTtmX" step="1" value="20" style="width:80px">
+      <span class="hint">（两项独立开关，与其他条件均为 AND 逻辑；仅取正 PE，亏损股不计入；快照日期 <span id="peDate">—</span>）</span>
+    </div>
   </div>
   <div class="card">
     <div class="ch">全量 A股 ROCE 总览 <span class="badge" id="rowCount">0</span>
       <span class="hint">点击代码或「明细」进入个股全量年报与 TTM 计算过程</span></div>
-    <div class="scroll"><table id="overviewTable"></table></div>
+    <div class="resizable" id="overviewBox">
+      <div class="scroll" id="overviewScroll"><table id="overviewTable"></table></div>
+      <div class="resize-handle" id="overviewResize" title="拖动调整表格高度，双击恢复满屏"></div>
+    </div>
   </div>
 </section>
 
@@ -202,7 +220,8 @@ th.ctr,td.ctr{text-align:center}
 【四、后台运行与断点续跑】
 7. 后台线程由插件单例模块持有，状态持久化在 SQLite（rs_stocks / rs_financial / rs_task / rs_config），共用 data/cb_strategy.db；发起后刷新或关闭页面均不影响后台运行，重新打开点「加载总览」与状态自动同步即可查看进展。
 8. 服务进程重启会导致后台线程停止，进度保留在数据库，点击「继续断点续跑」从下一只未完成的标的继续；「暂停/停止」同样可随时继续。rs_financial 为可再生缓存，可在下方清理后重跑。
-9. 自定义近N年筛选：总览支持「近 N 年年报 ROCE ≥ M%」（N 可设 1~20，M 自定义），提供「逐年均 ≥」（即连续 N 年每年达标，与既有五年筛选笔记口径一致）与「平均值 ≥」（最近 N 年年报 ROCE 算术平均达标）两种模式；年报不足 N 年视为不满足，可与关键词、TTM/最新年报/近3年/近5年阈值叠加使用。</div>
+9. 自定义近N年筛选：总览支持「近 N 年年报 ROCE ≥ M%」（N 可设 1~20，M 自定义），提供「逐年均 ≥」（即连续 N 年每年达标，与既有五年筛选笔记口径一致）与「平均值 ≥」（最近 N 年年报 ROCE 算术平均达标）两种模式；年报不足 N 年视为不满足，可与关键词、TTM/最新年报/近3年/近5年阈值叠加使用。
+10. 静态 PE 与 TTM PE：取东方财富估值分析报表 RPT_VALUEANALYSIS_DET 最新交易日全市场批量数据（PE_LAR＝静态 PE，以上一完整年报每股收益为基准；PE_TTM＝滚动 12 个月 PE），缓存到 rs_pe（可清理）；后台任务启动或点击「刷新 PE 快照」时按交易日分页批量更新，约 12 页覆盖全市场，无需逐只请求。总览提供「静态 PE ≤ X」与「TTM PE ≤ X」两个独立筛选条件，可分别开关、独立设阈值，与其他条件均为 AND 逻辑；仅取正 PE（亏损股 PE≤0 不计入）。</div>
   </div>
   <div class="card">
     <div class="ch">失败日志 <span class="badge" id="failedBadge">0</span>

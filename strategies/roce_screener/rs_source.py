@@ -193,3 +193,45 @@ def fetch_financial(secucode, params=None, sleeper=time.sleep):
             m["total_assets"] = _f(r.get("TOTAL_ASSETS"))
             m["current_liab"] = _f(r.get("TOTAL_CURRENT_LIAB"))
     return list(merged.values())
+
+
+def fetch_pe_snapshot(params=None, sleeper=time.sleep):
+    """按最新交易日批量拉取全市场静态PE(PE_LAR)与TTM PE(PE_TTM)。
+
+    一次按交易日分页约 12 页即可覆盖全市场 5500+ 只，无需逐只请求。
+    """
+    p = params or {}
+    retry = max(3, int(p.get("retry", 3)))
+    rb = p.get("retry_base", 8.0)
+    timeout = max(30, int(p.get("timeout", 20)))
+    base = {
+        "reportName": "RPT_VALUEANALYSIS_DET",
+        "columns": "SECUCODE,SECURITY_CODE,CLOSE_PRICE,PE_TTM,PE_LAR,TRADE_DATE",
+        "pageSize": 500, "source": "HSF10", "client": "PC",
+    }
+    first = _request({**base, "pageNumber": 1}, timeout=timeout,
+                     sleeper=sleeper, retry=retry, retry_base=rb)
+    if not first:
+        return [], ""
+    trade_date = str(first[0].get("TRADE_DATE") or "")[:10]
+    if not trade_date:
+        return [], ""
+    out = {}
+    page = 1
+    while True:
+        rows = _request({**base, "pageNumber": page, "filter": "(TRADE_DATE='%s')" % trade_date},
+                        timeout=timeout, sleeper=sleeper, retry=retry, retry_base=rb)
+        for r in rows:
+            code = str(r.get("SECURITY_CODE") or "").strip()
+            if len(code) == 6 and code.isdigit():
+                out[code] = {
+                    "code": code, "trade_date": trade_date,
+                    "close_price": _f(r.get("CLOSE_PRICE")),
+                    "pe_static": _f(r.get("PE_LAR")),
+                    "pe_ttm": _f(r.get("PE_TTM")),
+                }
+        if len(rows) < 500:
+            break
+        page += 1
+        random_delay(0.3, 0.8, sleeper)
+    return list(out.values()), trade_date

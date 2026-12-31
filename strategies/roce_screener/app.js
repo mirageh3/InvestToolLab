@@ -7,6 +7,8 @@
   const num = (v, d) => v == null ? '—' : Number(v).toFixed(d == null ? 2 : d);
   const pct = (v, d) => v == null ? '—' : num(v, d == null ? 2 : d) + '%';
   const rate = v => v == null ? '<span class="mut">—</span>' : `<span class="${v < 0 ? 'grn' : 'blue'}">${pct(v)}</span>`;
+  const peHtml = v => v == null ? '—' : (v <= 0
+    ? `<span class="grn" title="亏损或负PE">${num(v, 2)}</span>` : `<span class="blue">${num(v, 2)}</span>`);
   const yi = v => v == null ? '—' : (v / 1e8).toFixed(2) + ' 亿';
   const state = { items: [], status: {}, params: {}, detail: null,
                   detailCode: null, sort: {key: 'ttm_roce', dir: -1} };
@@ -84,6 +86,7 @@
     if (!j.ok) return;
     state.items = j.items || [];
     state.params = j.params || state.params;
+    $('#peDate').textContent = j.pe_date || '—';
     renderKpis(); renderOverview();
     if (notify) $('#taskOpMsg').textContent = '总览已加载：' + state.items.length + ' 只';
   }
@@ -103,6 +106,7 @@
       <div class="kpi main"><div class="lb">TTM ROCE ≥ ${thr}%</div><div class="v">${nTtm}</div><div class="s">基于最新报告期滚动 12 个月</div></div>
       <div class="kpi main"><div class="lb">最新年报 ROCE ≥ ${thr}%</div><div class="v">${nLatest}</div><div class="s">年报营业利润 ÷ 期末投入资本</div></div>
       <div class="kpi"><div class="lb">平均最新年报 ROCE</div><div class="v neutral">${pct(avg(latest))}</div><div class="s">已算出标的算术平均</div></div>`;
+    if (state.autoFitTable) state.autoFitTable();
   }
 
   // ---------- 总览筛选与排序 ----------
@@ -118,6 +122,10 @@
     const yN = Math.max(1, Math.min(20, Number($('#qYearsN').value) || 5));
     const yM = $('#qYearsM').value === '' ? null : Number($('#qYearsM').value);
     const yMode = $('#qYearsMode').value;
+    const psOn = $('#qPeStaticOn').checked;
+    const psX = $('#qPeStaticX').value === '' ? null : Number($('#qPeStaticX').value);
+    const ptOn = $('#qPeTtmOn').checked;
+    const ptX = $('#qPeTtmX').value === '' ? null : Number($('#qPeTtmX').value);
     return (state.items || []).filter(x => {
       if (onlyDone && x.status !== 'done') return false;
       if (kw && !(x.code.includes(kw) || (x.name || '').toUpperCase().includes(kw))) return false;
@@ -132,6 +140,14 @@
         if (yMode === 'avg') {
           if (arr.reduce((a, b) => a + b, 0) / arr.length < yM) return false;
         } else if (arr.some(v => v < yM)) return false;
+      }
+      if (psOn && psX != null) {
+        const v = x.pe_static;
+        if (v == null || v <= 0 || v > psX) return false;
+      }
+      if (ptOn && ptX != null) {
+        const v = x.pe_ttm;
+        if (v == null || v <= 0 || v > ptX) return false;
       }
       return true;
     });
@@ -165,6 +181,8 @@
     if ($('#qYearsOn').checked) {
       parts.push(`近${$('#qYearsN').value}年${$('#qYearsMode').value === 'avg' ? '平均' : '逐年均'}≥${$('#qYearsM').value}%`);
     }
+    if ($('#qPeStaticOn').checked) parts.push('静态PE≤' + $('#qPeStaticX').value);
+    if ($('#qPeTtmOn').checked) parts.push('TTM PE≤' + $('#qPeTtmX').value);
     return parts.length ? '（' + parts.join('，') + '）' : '';
   }
 
@@ -172,14 +190,15 @@
     const list = sortTargets(filtered());
     $('#rowCount').textContent = list.length;
     $('#filterCount').textContent = `显示 ${list.length} / ${(state.items || []).length} 只${filterDesc()}`;
-    let html = `<thead><tr>${th('代码', 'code')}${th('名称', 'name')}${th('市场', 'market')}${th('状态', 'status')}`
+    let html = `<thead><tr>${th('代码', 'code')}${th('名称', 'name')}${th('状态', 'status')}`
       + `${th('TTM ROCE', 'ttm_roce', 'num')}${th('TTM报告期', 'ttm_date', 'ctr')}`
       + `${th('最新年报ROCE', 'latest_roce', 'num')}${th('年报年度', 'latest_year', 'num')}`
       + `${th('近3年平均', 'avg3', 'num')}${th('近5年平均', 'avg5', 'num')}`
+      + `${th('静态PE', 'pe_static', 'num')}${th('TTM PE', 'pe_ttm', 'num')}`
       + `${th('年报数', 'annual_count', 'num')}${th('最早年报', 'first_year', 'num')}<th>操作</th></tr></thead><tbody>`;
     if (!list.length) {
       $('#overviewTable').innerHTML = html
-        + `<tr><td class="hint" colspan="12" style="padding:18px">暂无数据。点击上方「启动后台全量抓取」，后台运行完成后点「加载总览」。</td></tr></tbody>`;
+        + `<tr><td class="hint" colspan="14" style="padding:18px">暂无数据。点击上方「启动后台全量抓取」，后台运行完成后点「加载总览」。</td></tr></tbody>`;
       return;
     }
     list.forEach(x => {
@@ -188,10 +207,11 @@
         : x.status === 'na' ? '<span class="tag warn">无数据</span>' : '<span class="tag">待抓</span>';
       html += `<tr>
         <td><a class="idx-link" data-code="${esc(x.code)}" href="javascript:;">${esc(x.code)}</a></td>
-        <td>${esc(x.name)}</td><td class="hint">${esc(x.market)}</td><td>${stTag}</td>
+        <td>${esc(x.name)}</td><td>${stTag}</td>
         <td class="num">${rate(x.ttm_roce)}</td><td class="hint ctr">${esc(x.ttm_date || '—')}</td>
         <td class="num">${rate(x.latest_roce)}</td><td class="num">${x.latest_year || '—'}</td>
         <td class="num">${rate(x.avg3)}</td><td class="num">${rate(x.avg5)}</td>
+        <td class="num">${peHtml(x.pe_static)}</td><td class="num">${peHtml(x.pe_ttm)}</td>
         <td class="num">${x.annual_count || '—'}</td><td class="num">${x.first_year || '—'}</td>
         <td><button class="btn sm idx-link" data-code="${esc(x.code)}">明细</button></td></tr>`;
     });
@@ -199,7 +219,8 @@
   }
 
   ['#qKey', '#qTtm', '#qLatest', '#qAvg3', '#qAvg5', '#qDone', '#qPass',
-   '#qYearsOn', '#qYearsN', '#qYearsM', '#qYearsMode'].forEach(s => {
+   '#qYearsOn', '#qYearsN', '#qYearsM', '#qYearsMode',
+   '#qPeStaticOn', '#qPeStaticX', '#qPeTtmOn', '#qPeTtmX'].forEach(s => {
     $(s).addEventListener('input', renderOverview);
     $(s).addEventListener('change', renderOverview);
   });
@@ -208,6 +229,8 @@
     $('#qDone').checked = true; $('#qPass').checked = false;
     $('#qYearsOn').checked = false; $('#qYearsN').value = 5;
     $('#qYearsM').value = 20; $('#qYearsMode').value = 'each';
+    $('#qPeStaticOn').checked = false; $('#qPeStaticX').value = 20;
+    $('#qPeTtmOn').checked = false; $('#qPeTtmX').value = 20;
     renderOverview();
   });
   $('#overviewTable').addEventListener('click', e => {
@@ -215,7 +238,7 @@
     if (head) {
       const key = head.dataset.k;
       if (state.sort && state.sort.key === key) state.sort.dir *= -1;
-      else state.sort = {key, dir: ['code', 'name', 'market', 'status'].includes(key) ? 1 : -1};
+      else state.sort = {key, dir: ['code', 'name', 'status'].includes(key) ? 1 : -1};
       renderOverview(); return;
     }
     const link = e.target.closest('.idx-link');
@@ -224,6 +247,11 @@
   $('#applyFilter').addEventListener('click', () => {
     if ($('#qYearsOn').checked && ($('#qYearsN').value === '' || $('#qYearsM').value === '')) {
       $('#filterCount').textContent = '请填写近 N 年与 M% 阈值';
+      return;
+    }
+    if (($('#qPeStaticOn').checked && $('#qPeStaticX').value === '')
+        || ($('#qPeTtmOn').checked && $('#qPeTtmX').value === '')) {
+      $('#filterCount').textContent = '请填写已启用的 PE 上限 X';
       return;
     }
     if (!(state.items || []).length) {
@@ -239,13 +267,15 @@
   });
   $('#exportCsv').addEventListener('click', () => {
     const list = sortTargets(filtered());
-    const head = ['代码', '名称', '市场', '状态', 'TTM ROCE(%)', 'TTM报告期', '最新年报ROCE(%)',
-                  '年报年度', '近3年平均(%)', '近5年平均(%)', '年报数', '最早年报'];
+    const head = ['代码', '名称', '状态', 'TTM ROCE(%)', 'TTM报告期', '最新年报ROCE(%)',
+                  '年报年度', '近3年平均(%)', '近5年平均(%)', '静态PE', 'TTM PE', '年报数', '最早年报'];
     const lines = [head.join(',')];
     list.forEach(x => lines.push([x.code, '"' + String(x.name || '').replace(/"/g, '""') + '"',
-      x.market, x.status, x.ttm_roce == null ? '' : x.ttm_roce.toFixed(2), x.ttm_date || '',
+      x.status, x.ttm_roce == null ? '' : x.ttm_roce.toFixed(2), x.ttm_date || '',
       x.latest_roce == null ? '' : x.latest_roce.toFixed(2), x.latest_year || '',
       x.avg3 == null ? '' : x.avg3.toFixed(2), x.avg5 == null ? '' : x.avg5.toFixed(2),
+      x.pe_static == null ? '' : x.pe_static.toFixed(2),
+      x.pe_ttm == null ? '' : x.pe_ttm.toFixed(2),
       x.annual_count || '', x.first_year || ''].join(',')));
     const blob = new Blob(['﻿' + lines.join('\n')], {type: 'text/csv;charset=utf-8'});
     const a = document.createElement('a');
@@ -274,6 +304,13 @@
   $('#stopBtn').addEventListener('click', () => taskAction('stop', {}));
   $('#universeBtn').addEventListener('click', () => {
     if (confirm('刷新全量A股名单？不会清除已抓取的财务缓存。')) taskAction('refresh_universe', {});
+  });
+  $('#peRefreshBtn').addEventListener('click', async () => {
+    $('#taskOpMsg').textContent = '正在刷新全市场 PE 快照…';
+    const j = await api('pe_refresh', {});
+    $('#taskOpMsg').textContent = j.ok
+      ? `PE 快照已更新：${j.trade_date}（${j.count} 只）` : ('PE 刷新失败：' + (j.trade_date || '接口异常'));
+    if (j.ok) await loadOverview(true);
   });
   $('#loadOverviewBtn').addEventListener('click', () => loadOverview(true));
   $('#taskStats').addEventListener('click', e => {
@@ -309,6 +346,7 @@
       + `TTM营业利润：${t.op == null ? '—' : yi(t.op)}（${t.formula || '数据不足'}）\n`
       + `投入资本：${t.ce == null ? '—' : yi(t.ce)} = 总资产 ${yi(t.total_assets)} − 流动负债 ${yi(t.current_liab)}（${t.date || ''}）\n`
       + `TTM ROCE = ${t.op == null ? '—' : (t.op / 1e8).toFixed(2) + ' 亿'} ÷ ${t.ce == null ? '—' : (t.ce / 1e8).toFixed(2) + ' 亿'} × 100% = ${pct(j.ttm_roce)}`
+      + (j.pe_date ? `\n估值快照（${j.pe_date}）：静态PE ${num(j.pe_static, 2)} · TTM PE ${num(j.pe_ttm, 2)} · 收盘价 ${num(j.pe_close, 2)}` : '')
       + (j.note ? `\n说明：${j.note}` : '');
     const rows = j.annual || [];
     $('#annualCount').textContent = rows.length;
@@ -415,8 +453,44 @@
     const d = e.target.closest('[data-href]'); if (d) location.href = d.dataset.href;
   });
 
+  // ---------- 总览表格高度可拖拽调整、表头冻结 ----------
+  function initTableResize() {
+    const box = $('#overviewBox'), handle = $('#overviewResize');
+    const KEY = 'rs_overview_height';
+    const fit = () => {
+      const top = box.getBoundingClientRect().top;
+      box.style.height = Math.max(260, window.innerHeight - top - 56) + 'px';
+    };
+    const saved = Number(localStorage.getItem(KEY) || 0);
+    if (saved >= 200) box.style.height = saved + 'px';
+    else fit();
+    state.autoFitTable = () => { if (!localStorage.getItem(KEY)) fit(); };
+    requestAnimationFrame(() => state.autoFitTable());
+    let startY = 0, startH = 0;
+    handle.addEventListener('mousedown', e => {
+      e.preventDefault(); startY = e.clientY; startH = box.getBoundingClientRect().height;
+      const onMove = ev => {
+        const h = Math.max(200, Math.min(window.innerHeight - 80, startH + ev.clientY - startY));
+        box.style.height = h + 'px';
+        try { localStorage.setItem(KEY, String(h)); } catch (err) {}
+      };
+      const onUp = () => {
+        document.removeEventListener('mousemove', onMove);
+        document.removeEventListener('mouseup', onUp);
+      };
+      document.addEventListener('mousemove', onMove);
+      document.addEventListener('mouseup', onUp);
+    });
+    handle.addEventListener('dblclick', () => {
+      try { localStorage.removeItem(KEY); } catch (err) {}
+      fit();
+    });
+    window.addEventListener('resize', () => state.autoFitTable());
+  }
+
   const qCode = new URLSearchParams(location.search).get('code');
   if (qCode) { state.detailCode = qCode; switchTab('detail'); }
+  initTableResize();
   loadStrategies();
   refreshStatus(true);
   setInterval(() => refreshStatus(false), 3000);

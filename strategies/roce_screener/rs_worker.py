@@ -78,6 +78,24 @@ def _next_stock():
     return dict(r) if r else None
 
 
+def _refresh_pe():
+    try:
+        rows, trade_date = rs_source.fetch_pe_snapshot(rs_db.get_params())
+        if rows:
+            rs_db.save_pe(rows, rs_source.now_str())
+            _sync_counts(message="后台抓取中 · PE快照 %s（%d 只）" % (trade_date, len(rows)))
+            return len(rows), trade_date
+        return 0, "接口未返回估值数据"
+    except Exception as e:
+        return 0, str(e)[:120]
+
+
+def refresh_pe(ctx):
+    _init_db(ctx)
+    n, info = _refresh_pe()
+    return {"ok": bool(n), "count": n, "trade_date": info, **status()}
+
+
 def _run():
     global _RUN_START
     _RUN_START = time.time()
@@ -85,6 +103,7 @@ def _run():
     retry_round = 0
     _sync_counts(status="running", message="后台抓取中，刷新或关闭页面不影响运行",
                  started_at=rs_source.now_str(), finished_at=None)
+    _refresh_pe()
     while not _STOP.is_set():
         if _PAUSE.is_set():
             _sync_counts(status="paused", message="已暂停，可点击「继续」断点续跑",
