@@ -6,7 +6,7 @@ import sqlite3
 from pathlib import Path
 
 DB_PATH = None
-CLEAN_WHITELIST = {"dyf_dividends", "dyf_quotes"}
+CLEAN_WHITELIST = {"dyf_dividends", "dyf_quotes", "dyf_roce"}
 
 
 def set_db_path(path):
@@ -76,6 +76,27 @@ def init_tables():
                 key TEXT PRIMARY KEY,
                 value TEXT
             )""")
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS dyf_roce (
+                code TEXT,
+                year INTEGER,
+                operate_profit REAL,
+                total_assets REAL,
+                current_liab REAL,
+                capital_employed REAL,
+                roce REAL,
+                source TEXT,
+                fetched_at TEXT,
+                PRIMARY KEY(code, year)
+            )""")
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS dyf_ondemand (
+                code TEXT PRIMARY KEY,
+                name TEXT,
+                kind TEXT,
+                currency TEXT,
+                fetched_at TEXT
+            )""")
         conn.commit()
 
 
@@ -100,7 +121,7 @@ def set_config(key, value):
 def db_stats():
     out = {}
     with db() as conn:
-        for t in ("dyf_targets", "dyf_dividends", "dyf_quotes", "dyf_config"):
+        for t in ("dyf_targets", "dyf_dividends", "dyf_quotes", "dyf_config", "dyf_roce", "dyf_ondemand"):
             try:
                 out[t] = conn.execute("SELECT COUNT(*) FROM " + t).fetchone()[0]
             except Exception:

@@ -1,0 +1,8 @@
+{
+  "id": "roce_screener",
+  "name": "ROCE筛选器",
+  "icon": "R",
+  "desc": "全量A股ROCE后台筛选（全量年报+TTM）",
+  "enabled": true,
+  "page": "index.html"
+}

@@ -112,6 +112,61 @@ def _sync_special(code, recs):
         conn.commit()
 
 
+def _roce_rows(code):
+    with dyf_db.db() as conn:
+        return [dict(r) for r in conn.execute(
+            "SELECT * FROM dyf_roce WHERE code=? ORDER BY year DESC", (code,)).fetchall()]
+
+
+def _save_roce(code, rows, now_s):
+    with dyf_db.db() as conn:
+        conn.execute("DELETE FROM dyf_roce WHERE code=?", (code,))
+        for r in rows:
+            conn.execute(
+                "INSERT OR REPLACE INTO dyf_roce(code,year,operate_profit,total_assets,"
+                "current_liab,capital_employed,roce,source,fetched_at) VALUES(?,?,?,?,?,?,?,?,?)",
+                (code, r["year"], r.get("operate_profit"), r.get("total_assets"),
+                 r.get("current_liab"), r.get("capital_employed"), r.get("roce"),
+                 r.get("source", ""), now_s))
+        conn.commit()
+
+
+def _roce_unavailable():
+    return set(dyf_db.get_config("roce_unavailable", []) or [])
+
+
+def _mark_roce_unavailable(code, flag):
+    s = _roce_unavailable()
+    if flag:
+        s.add(code)
+    else:
+        s.discard(code)
+    dyf_db.set_config("roce_unavailable", sorted(s))
+
+
+def _roce_payload(code, kind, now_s, force=False, with_fetch=True):
+    """个股 ROCE 汇总；基金/ETF 不适用，金融类无流动负债口径时记录不可用原因。"""
+    if kind not in ("ashare", "bshare"):
+        return {"applicable": False, "reason": "开放基金/ETF 不适用 ROCE 指标",
+                "latest_year": None, "latest_roce": None, "avg3": None, "avg5": None,
+                "count": 0, "rows": []}
+    rows = _roce_rows(code)
+    if force:
+        _mark_roce_unavailable(code, False)
+    if (force or not rows) and with_fetch and not (not force and code in _roce_unavailable()):
+        fresh, note = dyf_source.fetch_roce(code)
+        if fresh:
+            _save_roce(code, fresh, now_s)
+            rows = _roce_rows(code)
+        elif not rows:
+            if with_fetch:
+                _mark_roce_unavailable(code, True)
+            return {"applicable": True, "reason": note,
+                    "latest_year": None, "latest_roce": None, "avg3": None, "avg5": None,
+                    "count": 0, "rows": []}
+    return {"applicable": True, "reason": "", **engine.roce_summary(rows)}
+
+
 def _fetch_all(target, now_s):
     code, kind = target["code"], target["kind"]
     if kind in ("oef", "etf"):
@@ -146,6 +201,9 @@ def _compute_for(ctx, target, force=False):
         "currency": target["currency"] or dyf_source.currency_for(code, target["kind"]),
         "quote": q, "page_url": dyf_source.page_url(code, target["kind"]),
         "updated_at": target["updated_at"],
+        "roce_url": "/strategy/roce_screener/index.html?code=" + code,
+        "in_watchlist": True,
+        "roce": _roce_payload(code, target["kind"], now_s, force=force),
         **res,
     }
 
@@ -153,12 +211,26 @@ def _compute_for(ctx, target, force=False):
 def _payload(ctx, with_quotes=False):
     """总览数据。with_quotes=False 时只读本地缓存（首屏秒开）。"""
     p = _params(ctx)
+    now_s = _now(ctx)
     with dyf_db.db() as conn:
         rows = [dict(r) for r in conn.execute("SELECT * FROM dyf_targets ORDER BY code").fetchall()]
         all_divs = {}
         for r in conn.execute("SELECT * FROM dyf_dividends ORDER BY code").fetchall():
             all_divs.setdefault(r["code"], []).append(dict(r))
         quotes = {r["code"]: dict(r) for r in conn.execute("SELECT * FROM dyf_quotes").fetchall()}
+        all_roce = {}
+        for r in conn.execute("SELECT * FROM dyf_roce ORDER BY code, year DESC").fetchall():
+            all_roce.setdefault(r["code"], []).append(dict(r))
+    if with_quotes:
+        unavailable = _roce_unavailable()
+        for t in rows:
+            if t["kind"] in ("ashare", "bshare") and t["code"] not in all_roce \
+                    and t["code"] not in unavailable:
+                _roce_payload(t["code"], t["kind"], now_s, with_fetch=True)
+        with dyf_db.db() as conn:
+            all_roce = {}
+            for r in conn.execute("SELECT * FROM dyf_roce ORDER BY code, year DESC").fetchall():
+                all_roce.setdefault(r["code"], []).append(dict(r))
     items = []
     for t in rows:
         code = t["code"]
@@ -169,6 +241,7 @@ def _payload(ctx, with_quotes=False):
             recs = _records(dyf_db.db, code)
             q = _quote(dyf_db.db, code)
         res = engine.compute(dict(t), recs, q["price"] if q else None, p)
+        rs = engine.roce_summary(all_roce.get(code, [])) if t["kind"] in ("ashare", "bshare") else None
         items.append({
             "code": code, "name": t["name"] or code, "kind": t["kind"],
             "kind_label": dyf_source.KIND_LABEL.get(t["kind"], ""),
@@ -179,6 +252,10 @@ def _payload(ctx, with_quotes=False):
             "yield_1y": res["yield_1y"], "yield_avg": res["yield_avg"],
             "ytd_amount": res["ytd_amount"], "yield_ytd": res["yield_ytd"],
             "yield_static": res["yield_static"], "static_year": res["static_year"],
+            "roce_latest": rs["latest_roce"] if rs else None,
+            "roce_year": rs["latest_year"] if rs else None,
+            "roce_avg3": rs["avg3"] if rs else None,
+            "roce_avg5": rs["avg5"] if rs else None,
             "count_special": res["count_special"], "count_plan": res["count_plan"],
             "include_plan": res["include_plan"], "exclude_special": res["exclude_special"],
             "normal_years": res["normal_years"], "data_ok": len(recs) > 0,
@@ -236,6 +313,7 @@ def handle(action, body, ctx):
                 "normal_years,added_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)",
                 (code, name, kind, cur, exclude_special, include_plan,
                  p["normal_years"], now_s, now_s))
+            conn.execute("DELETE FROM dyf_ondemand WHERE code=?", (code,))
             conn.commit()
             t = dict(_target(conn, code))
         res = _compute_for(ctx, t, force=True)
@@ -247,6 +325,7 @@ def handle(action, body, ctx):
             conn.execute("DELETE FROM dyf_targets WHERE code=?", (code,))
             conn.execute("DELETE FROM dyf_dividends WHERE code=?", (code,))
             conn.execute("DELETE FROM dyf_quotes WHERE code=?", (code,))
+            conn.execute("DELETE FROM dyf_roce WHERE code=?", (code,))
             conn.commit()
         return {"ok": True}
 
@@ -303,6 +382,40 @@ def handle(action, body, ctx):
             t = dict(t)
         return {"ok": True, **_compute_for(ctx, t, force=bool(body.get("refresh")))}
 
+    if action == "detail_auto":
+        code = dyf_source.normalize_code(body.get("code"))
+        if not re.fullmatch(r"\d{6}", code):
+            return {"ok": False, "error": "请输入 6 位代码"}
+        with dyf_db.db() as conn:
+            t = _target(conn, code)
+        if t:
+            return {"ok": True, **_compute_for(ctx, dict(t), force=bool(body.get("refresh")))}
+        auto_kind, auto_name, cur = dyf_source.detect_kind(code)
+        name = str(body.get("name") or "").strip() or auto_name or code
+        kind = auto_kind or "oef"
+        cur = dyf_source.currency_for(code, kind)
+        with dyf_db.db() as conn:
+            od = conn.execute("SELECT * FROM dyf_ondemand WHERE code=?", (code,)).fetchone()
+        if od:
+            od = dict(od)
+            kind, name, cur = od["kind"], od["name"] or name, od["currency"] or cur
+        now_s = _now(ctx)
+        virtual = {"code": code, "name": name, "kind": kind, "currency": cur,
+                   "exclude_special": 1, "include_plan": 0, "normal_years": 3,
+                   "avg_start": None, "avg_end": None, "updated_at": now_s}
+        recs, q = _records(dyf_db.db, code), _quote(dyf_db.db, code)
+        if bool(body.get("refresh")) or not recs or not q:
+            _fetch_all(virtual, now_s)
+        res = _compute_for(ctx, virtual, force=False)
+        res["in_watchlist"] = False
+        res["ondemand"] = True
+        with dyf_db.db() as conn:
+            conn.execute(
+                "INSERT OR REPLACE INTO dyf_ondemand(code,name,kind,currency,fetched_at)"
+                " VALUES(?,?,?,?,?)", (code, name, kind, cur, now_s))
+            conn.commit()
+        return {"ok": True, **res}
+
     if action == "record_toggle":
         code = dyf_source.normalize_code(body.get("code"))
         ann = str(body.get("ann_date") or "")
@@ -317,6 +430,16 @@ def handle(action, body, ctx):
                 return {"ok": False, "error": "未找到该笔分红"}
             t = _target(conn, code)
         return {"ok": True, **_compute_for(ctx, dict(t))}
+
+    if action == "roce_refresh":
+        code = dyf_source.normalize_code(body.get("code"))
+        with dyf_db.db() as conn:
+            t = _target(conn, code)
+        if not t:
+            return {"ok": False, "error": "标的不存在"}
+        t = dict(t)
+        r = _roce_payload(code, t["kind"], _now(ctx), force=True)
+        return {"ok": True, "code": code, "reason": r.get("reason", ""), "roce": r}
 
     if action == "params_get":
         return {"ok": True, "params": _params(ctx)}
@@ -386,6 +509,8 @@ def handle(action, body, ctx):
             ["B股分红", "新浪分红送配列表 + 明细页", "直接取公告披露的 USD/HKD 税前红利，附官方外币折算汇率"],
             ["基金净值", "东财 f10/lsjz 最新单位净值", "开放基金分母（T-1）"],
             ["场内现价", "腾讯 qt.gtimg.cn（新浪兜底）", "ETF/A股/B股分母，B股按 USD/HKD 本币计价"],
+            ["个股 ROCE 利润表", "东财 F10 RPT_F10_FINANCE_GINCOME", "年报营业利润（OPERATE_PROFIT），A股/B股通用"],
+            ["个股 ROCE 资产负债表", "东财 F10 RPT_F10_FINANCE_GBALANCE", "年末总资产 TOTAL_ASSETS 与流动负债合计 TOTAL_CURRENT_LIAB；ROCE=营业利润÷(总资产−流动负债)，缓存到 dyf_roce"],
             ["集思录持仓", "POST /webapi/positions/position_data/（JSON）",
              "复用主程序 Cookie，按 F/S/C/H 分组解析，增量导入计算标的"],
         ]}

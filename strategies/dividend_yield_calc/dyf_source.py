@@ -27,6 +27,8 @@ FHSP_URL = "https://fundf10.eastmoney.com/fhsp_%s.html"
 SINA_LIST = "https://vip.stock.finance.sina.com.cn/corp/go.php/vISSUE_ShareBonus/stockid/%s.phtml"
 SINA_DETAIL = ("https://vip.stock.finance.sina.com.cn/corp/view/"
                "vISSUE_ShareBonusDetail.php?stockid=%s&type=1&end_date=%s")
+EM_DATACENTER = "https://datacenter-web.eastmoney.com/api/data/v1/get"
+EM_F10_REFERER = "https://emweb.securities.eastmoney.com/"
 
 
 def now_bjt():
@@ -398,3 +400,91 @@ def fetch_jsl_positions(cookie, position_id="117365"):
     if not items:
         return True, [], "持仓接口已连通，但未解析到标的；请确认持仓 ID 是否正确或持仓非空"
     return True, items, "共解析 %d 条持仓记录" % len(items)
+
+
+def secucode_for(code):
+    """6 位代码转东财 SECUCODE（600519.SH / 000651.SZ / 920183.BJ）。"""
+    c = normalize_code(code)
+    if c.startswith(("60", "68", "90")):
+        return c + ".SH"
+    if c.startswith(("00", "20", "30")):
+        return c + ".SZ"
+    if c.startswith(("43", "83", "87", "92")):
+        return c + ".BJ"
+    return c + ".SH"
+
+
+def _to_float(v):
+    if v is None or v == "":
+        return None
+    try:
+        f = float(v)
+        return f
+    except (TypeError, ValueError):
+        return None
+
+
+def _em_report(report_name, secucode, page_size=500):
+    """分页拉取东财单股全部报告期数据。"""
+    out = []
+    page = 1
+    while True:
+        params = urllib.parse.urlencode({
+            "reportName": report_name, "columns": "ALL",
+            "filter": '(SECUCODE="%s")' % secucode,
+            "pageNumber": page, "pageSize": page_size,
+            "sortColumns": "REPORT_DATE", "sortTypes": -1,
+            "source": "HSF10", "client": "PC",
+        })
+        txt = _http(EM_DATACENTER + "?" + params, referer=EM_F10_REFERER, timeout=20)
+        j = json.loads(txt)
+        if not j.get("success"):
+            break
+        result = j.get("result") or {}
+        rows = result.get("data") or []
+        out.extend(rows)
+        try:
+            pages = max(1, int(result.get("pages") or 1))
+        except (TypeError, ValueError):
+            pages = 1
+        if page >= pages or not rows:
+            break
+        page += 1
+    return out
+
+
+def fetch_roce(code):
+    """抓取个股近年年报 ROCE 原始数据（东财 F10 通用企业利润表与资产负债表）。
+
+    ROCE = 年报营业利润 / (年末总资产 - 年末流动负债) × 100%，与用户既有筛选笔记口径一致。
+    返回 (rows, note)，rows 按年度降序，覆盖全部已披露年报。
+    """
+    sec = secucode_for(code)
+    try:
+        inc_rows = _em_report("RPT_F10_FINANCE_GINCOME", sec)
+        bal_rows = _em_report("RPT_F10_FINANCE_GBALANCE", sec)
+    except Exception as e:
+        return [], "东财财务数据抓取失败：%s" % str(e)[:80]
+    if not inc_rows or not bal_rows:
+        return [], "东财通用企业报表无数据（银行/保险等金融类无流动负债口径，ROCE 不适用）"
+    inc = {}
+    for r in inc_rows:
+        d = str(r.get("REPORT_DATE") or "")[:10]
+        if d.endswith("12-31"):
+            inc[d] = _to_float(r.get("OPERATE_PROFIT"))
+    out = []
+    for r in bal_rows:
+        d = str(r.get("REPORT_DATE") or "")[:10]
+        if not d.endswith("12-31") or d not in inc:
+            continue
+        op, ta, cl = inc[d], _to_float(r.get("TOTAL_ASSETS")), _to_float(r.get("TOTAL_CURRENT_LIAB"))
+        if op is None or ta is None or cl is None:
+            continue
+        ce = ta - cl
+        if ce <= 0:
+            continue
+        out.append({"year": int(d[:4]), "operate_profit": op, "total_assets": ta,
+                    "current_liab": cl, "capital_employed": ce,
+                    "roce": op / ce * 100, "source": "东财 F10 GINCOME/GBALANCE"})
+    out.sort(key=lambda x: x["year"], reverse=True)
+    return out, ("已获取 %d 个年报（%d~%d）" % (len(out), out[-1]["year"], out[0]["year"])) if out else "未解析到有效年报数据"

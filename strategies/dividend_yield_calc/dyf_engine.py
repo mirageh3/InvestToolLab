@@ -6,7 +6,8 @@
 - 近1年（TTM）股息率：最近 12 个月实际到手分红合计 ÷ 现价
 - 近N年平均股息率：手动时间段总分红 ÷ 月数 × 12 ÷ 现价（与 ETF 策略一致）
 - 今年已分红金额：本年度已除息分红合计，附对应股息率
-- B股静态股息率：最近完整自然年度（最新年报年度）分红 ÷ 本币现价
+- 静态股息率：最近完整自然年度（最新年报年度）实际除息分红 ÷ 现价（全类型）
+- 个股 ROCE：年报营业利润 ÷ (年末总资产 − 年末流动负债)，汇总最新年报、近3/5年平均
 """
 import datetime
 import statistics
@@ -205,3 +206,21 @@ def compute(target, records, price, params=None, today=None):
         "count_plan": plan_cnt, "plan_sum": plan_sum,
         "yearly": yearly, "records": records,
     }
+
+
+def roce_summary(rows):
+    """个股 ROCE 汇总：最新年报值、近 3 年与近 5 年年报算术平均。
+
+    ROCE = 年报营业利润 ÷ (年末总资产 − 年末流动负债) × 100%。
+    缺失年报不补 0（与股息率不同），按实际已披露年报数计算均值。
+    """
+    valid = sorted([r for r in (rows or []) if r.get("roce") is not None],
+                   key=lambda x: int(x.get("year") or 0), reverse=True)
+    if not valid:
+        return {"latest_year": None, "latest_roce": None,
+                "avg3": None, "avg5": None, "count": 0, "rows": []}
+    avg = lambda n: sum(float(r["roce"]) for r in valid[:n]) / min(n, len(valid))
+    return {"latest_year": int(valid[0]["year"]),
+            "latest_roce": float(valid[0]["roce"]),
+            "avg3": avg(3), "avg5": avg(5),
+            "count": len(valid), "rows": valid}

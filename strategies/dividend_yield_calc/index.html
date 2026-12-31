@@ -66,13 +66,13 @@ canvas{display:block;width:100%;height:300px;cursor:default}
 .legend{display:flex;gap:14px;flex-wrap:wrap;font-size:11px;color:var(--mut);margin-top:8px;align-items:center}
 .paramrow{display:flex;gap:8px;align-items:center;margin-bottom:8px;padding:8px;background:#f9fafb;border-radius:6px;flex-wrap:wrap}
 .explain{font:12px/1.7 Consolas,Monaco,monospace;background:#f9fafb;border:1px solid var(--line);border-radius:6px;padding:10px;white-space:pre-wrap;color:#374151}
-.red{color:var(--red);font-weight:700}.grn{color:var(--grn)}.mut{color:var(--mut)}
+.red{color:var(--red);font-weight:700}.grn{color:var(--grn)}.mut{color:var(--mut)}.roce-v{color:var(--pri);font-weight:700}
 </style>
 </head>
 <body>
 <header>
   <h1>分红率计算器</h1>
-  <span class="sub" id="subtitle">开放基金 / ETF / A股 / B股 · 常态年度股息率 · 特别分红识别</span>
+  <span class="sub" id="subtitle">开放基金 / ETF / A股 / B股 · 常态年度股息率 · 特别分红识别 · 个股 ROCE</span>
   <a href="/">← 返回主服务</a>
 </header>
 <div class="body">
@@ -121,7 +121,7 @@ canvas{display:block;width:100%;height:300px;cursor:default}
   </div>
   <div class="card">
     <div class="ch">分红率总览 <span class="badge" id="targetCount">0</span>
-      <span class="hint">点击标的行进入详情；点击首行表头可按股息率等列排序（默认按常态年度股息率降序）</span></div>
+      <span class="hint">点击标的行进入详情；点击首行表头可按股息率、ROCE 等列排序（默认按常态年度股息率降序）</span></div>
     <div class="scroll"><table id="overviewTable"></table></div>
   </div>
 </section>
@@ -134,6 +134,9 @@ canvas{display:block;width:100%;height:300px;cursor:default}
       <select id="detailSelect" style="min-width:230px"></select>
       <span id="detailPrice" class="hint"></span>
       <a id="detailPage" target="_blank" rel="noopener">行情/基金页 ↗</a>
+      <a id="goRoce" class="btn sm" target="_blank" rel="noopener">跳转 ROCE 明细 ↗</a>
+      <button class="btn sm" id="addWatchBtn" style="display:none">加入总览清单</button>
+      <span class="hint" id="watchHint"></span>
     </div>
     <div class="addrow" style="margin-bottom:8px">
       <label class="hint"><input type="checkbox" id="optPlan"> 预案参与计算</label>
@@ -149,6 +152,15 @@ canvas{display:block;width:100%;height:300px;cursor:default}
     <div class="kpis" id="detailKpis"></div>
     <div class="chartbox"><canvas id="yearChart"></canvas></div>
     <div class="legend" id="chartLegend"></div>
+  </div>
+  <div class="card" id="roceCard">
+    <div class="ch">个股 ROCE <span class="hint">营业利润 ÷ (总资产 − 流动负债)</span>
+      <span class="hint" id="roceHint" style="margin-left:auto"></span>
+      <button class="btn sm" id="refreshRoce">重抓 ROCE</button>
+    </div>
+    <div class="kpis" id="roceKpis"></div>
+    <div class="scroll"><table id="roceTable"></table></div>
+    <div class="hint" id="roceNote" style="margin-top:8px"></div>
   </div>
   <div class="card">
     <div class="ch">历史分红明细 <span class="badge" id="divCount">0</span>
@@ -200,7 +212,12 @@ canvas{display:block;width:100%;height:300px;cursor:default}
 13. 手动排除：明细表逐笔勾选排除，写入 dyf_dividends.excluded；已排除记录不参与任何口径计算。
 
 【四、展示与排序】
-14. 总览表点击首行表头可按股息率等列排序，默认按常态年度股息率降序，无数据单元格恒排末尾；详情年度柱状图柱高为计入口径的自然年度合计，特别分红年度以红色与★标示。</div>
+14. 总览表点击首行表头可按股息率、ROCE 等列排序，默认按常态年度股息率降序，无数据单元格恒排末尾；详情年度柱状图柱高为计入口径的自然年度合计，特别分红年度以红色与★标示。
+
+【五、个股 ROCE（仅 A股/B股）】
+15. 计算口径：ROCE = 年报营业利润 ÷ (年末总资产 − 年末流动负债) × 100%，分母即年末投入资本，采用期末截面值（非期初期末平均）；「最新年报 ROCE」为最近已披露年报值，「近3年平均」「近5年平均」分别为最近 3 / 5 个已披露年报 ROCE 的算术平均，缺失年报不补 0；总览「近5年平均ROCE」列与详情口径一致，蓝色字体区别于股息率。
+16. 数据源与适用性：营业利润取东财 F10 通用企业利润表 RPT_F10_FINANCE_GINCOME（OPERATE_PROFIT），总资产与流动负债合计取东财 F10 通用企业资产负债表 RPT_F10_FINANCE_GBALANCE（TOTAL_ASSETS、TOTAL_CURRENT_LIAB），按 SECUCODE 查询并缓存到 dyf_roce（可在数据库清理区清理）；开放基金/ETF 不适用，银行/保险等金融类企业无流动负债口径亦不适用；详情页提供逐年营业利润、总资产、流动负债、投入资本与 ROCE 明细及「重抓 ROCE」按钮。
+17. 按需详情与双向跳转：详情页支持任意 6 位代码，未收录标的自动识别类型并抓分红、现价与 ROCE 后缓存到 dyf_dividends / dyf_quotes / dyf_ondemand / dyf_roce，但不写入跟踪清单、不进入总览；点击「加入总览清单」可正式收录。详情页「跳转 ROCE 明细」与 ROCE 筛选器详情页的「跳转分红率明细」可互相跳转。</div>
   </div>
   <div class="card">
     <div class="ch">数据源说明</div>

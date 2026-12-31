@@ -79,7 +79,7 @@
     }
     let html = `<thead><tr>${th('代码', 'code')}${th('名称', 'name')}${th('类型', 'kind_label')}${th('现价/净值', 'price', true)}
       ${th('常态年度股息率', 'yield_normal', true)}${th('中位数年度', 'yield_normal_median', true)}${th('静态股息率', 'yield_static', true)}${th('TTM股息率', 'yield_1y', true)}
-      ${th('近N年平均', 'yield_avg', true)}${th('今年已分红', 'ytd_amount', true)}
+      ${th('近N年平均', 'yield_avg', true)}${th('今年已分红', 'ytd_amount', true)}${th('近5年平均ROCE', 'roce_avg5', true)}
       <th>标记</th><th>操作</th></tr></thead><tbody>`;
     list.forEach(x => {
       const tags = [];
@@ -90,13 +90,14 @@
         <td><a class="idx-link" data-code="${esc(x.code)}" href="javascript:;">${esc(x.code)}</a></td>
         <td>${esc(x.name)}</td>
         <td><span class="badge">${esc(x.kind_label)}</span></td>
-        <td class="num">${num(x.price, x.currency === 'CNY' ? 3 : 3)} <span class="hint">${esc(x.currency)}</span><div class="hint">${esc(x.quote_date || '')} ${esc(x.quote_source || '')}</div></td>
+        <td class="num">${num(x.price, 3)} <span class="hint">${esc(x.currency)}</span><div class="hint">${esc(x.quote_date || '')} ${esc(x.quote_source || '')}</div></td>
         <td class="num">${rateHtml(x.yield_normal)}</td>
         <td class="num">${rateHtml(x.yield_normal_median)}</td>
+        <td class="num">${x.yield_static == null ? '—' : rateHtml(x.yield_static) + `<div class="hint">${esc(x.static_year)} 年度</div>`}</td>
         <td class="num">${rateHtml(x.yield_1y)}</td>
         <td class="num">${rateHtml(x.yield_avg)}</td>
         <td class="num">${num(x.ytd_amount, 4)} <span class="hint">${esc(x.currency)}/股</span></td>
-        <td class="num">${x.yield_static == null ? '—' : rateHtml(x.yield_static) + `<div class="hint">${esc(x.static_year)} 年度</div>`}</td>
+        <td class="num">${x.roce_avg5 == null ? '—' : `<span class="roce-v">${pct(x.roce_avg5)}</span>`}</td>
         <td>${tags.join(' ') || '—'}</td>
         <td><button class="btn sm idx-link" data-code="${esc(x.code)}">详情</button>
             <button class="btn sm danger del-btn" data-code="${esc(x.code)}">删除</button></td>
@@ -190,7 +191,12 @@
     state.detailCode = null; state.detail = null;
     $('#detailPrice').textContent = '暂无跟踪标的，请先到计算总览添加';
     $('#detailPage').style.display = 'none';
+    $('#goRoce').style.display = 'none';
+    $('#addWatchBtn').style.display = 'none';
+    $('#watchHint').textContent = '';
     $('#detailKpis').innerHTML = ''; $('#divTable').innerHTML = '';
+    $('#roceKpis').innerHTML = ''; $('#roceTable').innerHTML = '';
+    $('#roceHint').textContent = ''; $('#roceNote').textContent = '';
     $('#detailExplain').textContent = ''; $('#divCount').textContent = '0';
     drawYearChart();
   }
@@ -199,13 +205,23 @@
     if (!code) return renderDetailEmpty();
     state.detailCode = code;
     $('#detailMsg').textContent = '加载中…';
-    const j = await api('detail', {code});
+    const j = await api('detail_auto', {code});
     $('#detailMsg').textContent = '';
     if (!j.ok) { $('#detailPrice').textContent = j.error || '加载失败'; return; }
     state.detail = j;
     const q = j.quote || {};
     $('#detailPrice').innerHTML = `${esc(j.name)} · ${esc(j.kind_label)} · 现价/净值 <b>${num(q.price, 3)} ${esc(j.currency)}</b> <span class="hint">${esc(q.quote_date || '')} ${esc(q.source || '')}</span>`;
     $('#detailPage').style.display = ''; $('#detailPage').href = j.page_url || '#';
+    $('#goRoce').style.display = ''; $('#goRoce').href = j.roce_url || ('/strategy/roce_screener/index.html?code=' + encodeURIComponent(code));
+    $('#addWatchBtn').style.display = j.in_watchlist ? 'none' : '';
+    $('#watchHint').innerHTML = j.in_watchlist
+      ? '' : '<span class="tag warn">按需计算（未加入分红率总览清单，数据已缓存）</span>';
+    if (!j.in_watchlist && !Array.from($('#detailSelect').options).some(o => o.value === code)) {
+      const opt = document.createElement('option');
+      opt.value = code; opt.textContent = `${j.name} (${code}) · 按需`;
+      $('#detailSelect').appendChild(opt);
+    }
+    $('#detailSelect').value = code;
     $('#optPlan').checked = !!j.include_plan;
     $('#optExSpecial').checked = !!j.exclude_special;
     $('#optYears').value = String(j.normal_years || 3);
@@ -262,8 +278,68 @@
       + `特别分红识别：近 8 笔中位数 × ${j.special_mult} 且前后 2 年邻域中位数 × ${j.special_mult}，自动标记 ${j.count_special} 笔；`
       + `手动排除 ${j.count_excluded} 笔；预案${j.include_plan ? '参与（按公告日归属年度）' : '不参与'}（${j.count_plan} 笔，预计 ${num(j.plan_sum, 4)} ${cur}/股）\n`
       + `${j.kind === 'bshare' ? 'B股分红直接采用新浪公告披露的 USD/HKD 税前红利（每10股→每股），不折人民币；外币折算汇率仅供溯源。' : '分红金额与现价同币种，直接相除。'}`;
+    renderRoce(j.roce);
     drawYearChart();
   }
+
+  function renderRoce(r) {
+    if (!r || !r.applicable) {
+      $('#roceHint').textContent = '';
+      $('#roceKpis').innerHTML = `<div class="kpi"><div class="lb">ROCE 适用性</div>
+        <div class="v neutral" style="font-size:16px">不适用</div>
+        <div class="s">${esc((r && r.reason) || '开放基金/ETF 无企业营业利润与资产负债表')}</div></div>`;
+      $('#roceTable').innerHTML = '';
+      $('#roceNote').textContent = '';
+      return;
+    }
+    const rows = r.rows || [];
+    $('#roceHint').textContent = rows.length
+      ? `已缓存 ${rows.length} 个年报 · 最新 ${r.latest_year} 年报` : '';
+    const fmt = v => v == null ? '—' : (v / 1e8).toFixed(2) + ' 亿';
+    $('#roceKpis').innerHTML = `
+      <div class="kpi main"><div class="lb">最新年报 ROCE（${r.latest_year || '—'}）</div>
+        <div class="v" style="color:var(--pri)">${pct(r.latest_roce)}</div>
+        <div class="s">营业利润 ÷ (总资产 − 流动负债)，期末截面口径</div></div>
+      <div class="kpi"><div class="lb">近3年平均 ROCE</div>
+        <div class="v neutral">${pct(r.avg3)}</div>
+        <div class="s">最近 ${Math.min(3, r.count || 0)} 个已披露年报算术平均</div></div>
+      <div class="kpi"><div class="lb">近5年平均 ROCE</div>
+        <div class="v neutral">${pct(r.avg5)}</div>
+        <div class="s">最近 ${Math.min(5, r.count || 0)} 个已披露年报算术平均；总览同列</div></div>`;
+    if (!rows.length) {
+      $('#roceTable').innerHTML =
+        `<tbody><tr><td class="hint" style="padding:12px">${esc(r.reason || '暂无 ROCE 数据')}</td></tr></tbody>`;
+      $('#roceNote').textContent = '';
+      return;
+    }
+    let html = `<thead><tr><th>年度</th><th class="num">营业利润（亿元）</th><th class="num">总资产（亿元）</th>
+      <th class="num">流动负债（亿元）</th><th class="num">投入资本（亿元）</th><th class="num">ROCE</th><th>数据源</th></tr></thead><tbody>`;
+    rows.forEach(x => {
+      html += `<tr><td>${x.year}</td><td class="num">${fmt(x.operate_profit)}</td>
+        <td class="num">${fmt(x.total_assets)}</td><td class="num">${fmt(x.current_liab)}</td>
+        <td class="num">${fmt(x.capital_employed)}</td>
+        <td class="num"><b class="roce-v">${pct(x.roce)}</b></td>
+        <td class="hint">${esc(x.source || '')}</td></tr>`;
+    });
+    $('#roceTable').innerHTML = html + '</tbody>';
+    $('#roceNote').textContent =
+      '口径：ROCE = 年报营业利润 ÷ (年末总资产 − 年末流动负债) × 100%，投入资本为期末截面值；金额按人民币亿元展示，比率不受币种影响。'
+      + '数据源：东方财富 F10 通用企业利润表 RPT_F10_FINANCE_GINCOME 与资产负债表 RPT_F10_FINANCE_GBALANCE，缓存到 dyf_roce。'
+      + '缺失年报不补 0，近3/5年平均仅按已披露年报计算；银行/保险等金融类无流动负债口径，不适用。';
+  }
+
+  $('#refreshRoce').addEventListener('click', async () => {
+    const code = $('#detailSelect').value; if (!code) return;
+    $('#roceHint').textContent = '正在从东方财富抓取年报财务数据…';
+    const j = await api('roce_refresh', {code});
+    if (j.ok) {
+      renderRoce(j.roce);
+      if (j.reason) $('#roceHint').textContent = j.reason;
+      loadTargets(true);
+    } else {
+      $('#roceHint').textContent = j.error || '重抓失败';
+    }
+  });
 
   function drawYearChart() {
     const canvas = $('#yearChart');
@@ -332,6 +408,13 @@
     $('#detailMsg').textContent = '';
     if (j.ok) { state.detail = j; loadDetail(code); loadTargets(true); }
     else alert(j.error || '重抓失败');
+  });
+  $('#addWatchBtn').addEventListener('click', async () => {
+    const code = state.detailCode; if (!code) return;
+    const j = await api('target_add', {code, kind: state.detail && state.detail.kind});
+    if (!j.ok) { alert(j.error || '加入清单失败'); return; }
+    await loadTargets(true);
+    loadDetail(code);
   });
   $('#divTable').addEventListener('change', async e => {
     const box = e.target.closest('.excl-box'); if (!box) return;
@@ -473,6 +556,8 @@
     $('#collapseBtn').textContent = a.classList.contains('collapsed') ? '»' : '«';
   });
 
+  const qCode = new URLSearchParams(location.search).get('code');
+  if (qCode) { state.detailCode = qCode; switchTab('detail'); }
   loadStrategies();
   loadTargets(true);
   loadJslStatus();
