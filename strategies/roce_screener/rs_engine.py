@@ -9,7 +9,10 @@
     + (上年年报营业利润 − 上年同期累计营业利润)
 - 近3/5年平均：最近 3/5 个已披露年报 ROCE 算术平均，缺失年报不补 0
 """
+import datetime
 import statistics
+
+RECENT_ANNUAL_YEARS = 2
 
 
 def _f(v):
@@ -107,6 +110,13 @@ def compute(rows):
     }
 
 
+def has_recent_annual(calc, today=None, years=RECENT_ANNUAL_YEARS):
+    """近 N 年（含当年）内是否至少有一个完整年报，用于排除退市/长期无年报标的。"""
+    today = today or datetime.date.today()
+    cut = today.year - max(1, int(years)) + 1
+    return any(int(x["year"]) >= cut for x in (calc.get("annual") or []))
+
+
 def overview_row(stock, calc):
     t = calc["ttm"]
     return {
@@ -119,6 +129,7 @@ def overview_row(stock, calc):
         "annual_count": calc["annual_count"], "first_year": calc["first_year"],
         "report_count": calc["report_count"],
         "recent_roces": [round(x["roce"], 4) for x in calc["annual"][:20]],
+        "recent_annual_ok": has_recent_annual(calc),
     }
 
 

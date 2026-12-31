@@ -75,8 +75,13 @@ def handle(action, body, ctx):
         pes = rs_db.pe_map()
         p = rs_db.get_params()
         items = []
+        excluded_stale = 0
         for s in stocks:
             calc = rs_engine.compute(fin.get(s["code"], []))
+            if s["status"] == "delisted" or (fin.get(s["code"])
+                                             and not rs_engine.has_recent_annual(calc)):
+                excluded_stale += 1
+                continue
             row = rs_engine.overview_row(s, calc)
             pe = pes.get(s["code"], {})
             row.update({"pe_static": pe.get("pe_static"), "pe_ttm": pe.get("pe_ttm"),
@@ -84,6 +89,7 @@ def handle(action, body, ctx):
             items.append(row)
         pe_date = max((x.get("trade_date") for x in pes.values() if x.get("trade_date")), default="")
         return {"ok": True, "items": items, "params": p, "pe_date": pe_date,
+                "excluded_stale": excluded_stale,
                 "task": rs_db.task_row(), "worker_alive": rs_worker.is_alive()}
 
     if action == "pe_refresh":

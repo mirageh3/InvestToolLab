@@ -56,6 +56,7 @@
       + `<span class="grn">成功 <b>${j.ok_count || 0}</b></span>`
       + `<span class="red" id="failedStatLink" style="cursor:pointer;text-decoration:underline" title="点击查看失败日志">失败 <b>${j.failed || 0}</b></span>`
       + `<span>无财务数据 <b>${j.na || 0}</b></span>`
+      + `<span class="mut">已排除近2年无年报 <b>${j.delisted != null ? j.delisted : (state.excludedStale || 0)}</b></span>`
       + `<span>待处理 <b>${j.pending || 0}</b></span>`
       + `<span>已耗时 <b>${fmtSec(j.elapsed_sec)}</b></span>`
       + `<span>预计剩余 <b>${fmtSec(j.eta_sec)}</b></span>`;
@@ -86,6 +87,7 @@
     if (!j.ok) return;
     state.items = j.items || [];
     state.params = j.params || state.params;
+    state.excludedStale = j.excluded_stale || 0;
     $('#peDate').textContent = j.pe_date || '—';
     renderKpis(); renderOverview();
     if (notify) $('#taskOpMsg').textContent = '总览已加载：' + state.items.length + ' 只';
@@ -101,7 +103,7 @@
     const nLatest = latest.filter(v => v >= thr).length;
     const avg = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
     $('#kpis').innerHTML = `
-      <div class="kpi"><div class="lb">全量 A股</div><div class="v neutral">${list.length}</div><div class="s">沪深 + 北交所，含 ST</div></div>
+      <div class="kpi"><div class="lb">全量 A股</div><div class="v neutral">${list.length}</div><div class="s">沪深 + 北交所，已排除金融类与近2年无年报 ${(state.status.delisted != null ? state.status.delisted : (state.excludedStale || 0))} 只</div></div>
       <div class="kpi"><div class="lb">已算出 ROCE</div><div class="v neutral">${done.length}</div><div class="s">失败 ${(state.status.failed || 0)} · 无数据 ${(state.status.na || 0)}</div></div>
       <div class="kpi main"><div class="lb">TTM ROCE ≥ ${thr}%</div><div class="v">${nTtm}</div><div class="s">基于最新报告期滚动 12 个月</div></div>
       <div class="kpi main"><div class="lb">最新年报 ROCE ≥ ${thr}%</div><div class="v">${nLatest}</div><div class="s">年报营业利润 ÷ 期末投入资本</div></div>

@@ -27,6 +27,7 @@ def _load(name):
 
 rs_db = _load("rs_db")
 rs_source = _load("rs_source")
+rs_engine = _load("rs_engine")
 
 _LOCK = threading.Lock()
 _THREAD = None
@@ -138,8 +139,13 @@ def _run():
                 usable = any(r.get("operate_profit") is not None
                              and r.get("total_assets") is not None
                              and r.get("current_liab") is not None for r in rows)
-                rs_db.mark_stock(stock["code"], "done" if usable else "na",
-                                 rs_source.now_str(), "" if usable else "无通用企业完整报表")
+                if usable and rs_engine.has_recent_annual(rs_engine.compute(rows)):
+                    rs_db.mark_stock(stock["code"], "done", rs_source.now_str())
+                elif usable:
+                    rs_db.mark_stock(stock["code"], "delisted", rs_source.now_str(),
+                                     "近2年无年报（疑似退市/长期停牌）")
+                else:
+                    rs_db.mark_stock(stock["code"], "na", rs_source.now_str(), "无通用企业完整报表")
             else:
                 rs_db.mark_stock(stock["code"], "na", rs_source.now_str(), "无财务数据")
         except Exception as e:
@@ -148,6 +154,21 @@ def _run():
     if _STOP.is_set():
         _sync_counts(status="stopped", message="已停止，可点击「继续」断点续跑",
                      current_code=None, current_name=None, finished_at=rs_source.now_str())
+
+
+def _purge_stale():
+    """扫描已有财务缓存，把近2年无年报的标的标记为 delisted 并清理其失败日志。"""
+    with rs_db.db() as conn:
+        fin = {}
+        for r in conn.execute("SELECT * FROM rs_financial").fetchall():
+            fin.setdefault(r["code"], []).append(dict(r))
+        known = {r["code"] for r in conn.execute(
+            "SELECT code FROM rs_stocks WHERE status!='delisted'").fetchall()}
+    stale = [c for c in fin if c in known
+             and not rs_engine.has_recent_annual(rs_engine.compute(fin[c]))]
+    if stale:
+        rs_db.mark_delisted(stale, rs_source.now_str())
+    return len(stale)
 
 
 def is_alive():
@@ -171,7 +192,8 @@ def status(ctx=None):
         "ok": True, "task": t, "counts": counts,
         "total": total, "done": done, "pending": counts.get("pending", 0),
         "ok_count": counts.get("done", 0), "failed": counts.get("failed", 0),
-        "na": counts.get("na", 0),
+        "na": counts.get("na", 0), "delisted": counts.get("delisted", 0),
+        "active_total": total - counts.get("delisted", 0),
         "worker_alive": is_alive(),
         "elapsed_sec": round(elapsed, 1) if elapsed is not None else None,
         "eta_sec": round(eta, 1) if eta is not None else None,
@@ -206,6 +228,7 @@ def start(ctx, reset=False, reset_financial=False):
             return {"ok": False, "error": "获取全量A股名单失败：" + str(e)[:120]}
         if not n:
             return {"ok": False, "error": "未能获取全量A股名单"}
+        _purge_stale()
         _STOP.clear()
         _PAUSE.clear()
         _sync_counts(status="running", message="正在启动后台抓取…",
@@ -221,6 +244,7 @@ def resume(ctx):
         _init_db(ctx)
         if is_alive():
             return status()
+        _purge_stale()
         _STOP.clear()
         _PAUSE.clear()
         _sync_counts(status="running", message="继续断点续跑…", finished_at=None)

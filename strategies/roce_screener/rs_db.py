@@ -156,6 +156,15 @@ def mark_stock(code, status, now_s, error=""):
         conn.commit()
 
 
+def mark_delisted(codes, now_s, reason="近2年无年报（疑似退市/长期停牌）"):
+    with db() as conn:
+        conn.executemany(
+            "UPDATE rs_stocks SET status='delisted',error=?,updated_at=? WHERE code=?",
+            [(reason, now_s, c) for c in codes])
+        conn.commit()
+        return conn.total_changes
+
+
 def failed_list(limit=100):
     with db() as conn:
         return [dict(r) for r in conn.execute(
