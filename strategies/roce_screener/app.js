@@ -10,7 +10,7 @@
   const yi = v => v == null ? '—' : (v / 1e8).toFixed(2) + ' 亿';
   const state = { items: [], status: {}, params: {}, detail: null,
                   detailCode: null, sort: {key: 'ttm_roce', dir: -1} };
-  let lastSig = '';
+  let lastSig = '', lastFailed = -1;
 
   async function api(action, body) {
     const r = await fetch(BASE + '/' + action, {
@@ -52,7 +52,7 @@
     $('#taskStats').innerHTML =
       `<span>全量 <b>${j.total || 0}</b></span><span>已处理 <b>${j.done || 0}</b>（${p}%）</span>`
       + `<span class="grn">成功 <b>${j.ok_count || 0}</b></span>`
-      + `<span class="red">失败 <b>${j.failed || 0}</b></span>`
+      + `<span class="red" id="failedStatLink" style="cursor:pointer;text-decoration:underline" title="点击查看失败日志">失败 <b>${j.failed || 0}</b></span>`
       + `<span>无财务数据 <b>${j.na || 0}</b></span>`
       + `<span>待处理 <b>${j.pending || 0}</b></span>`
       + `<span>已耗时 <b>${fmtSec(j.elapsed_sec)}</b></span>`
@@ -70,6 +70,7 @@
     state.status = j;
     state.params = j.params || state.params;
     renderStatus();
+    if (j.failed !== lastFailed) { lastFailed = j.failed; loadFailed(); }
     const sig = `${j.task.status}|${j.done}|${j.failed}|${j.total}`;
     if (forceOverview || (sig !== lastSig && (j.task.status === 'finished' || !state.items.length))) {
       lastSig = sig;
@@ -113,6 +114,10 @@
       const v = $(sel).value;
       return [k, v === '' ? null : Number(v)];
     });
+    const yOn = $('#qYearsOn').checked;
+    const yN = Math.max(1, Math.min(20, Number($('#qYearsN').value) || 5));
+    const yM = $('#qYearsM').value === '' ? null : Number($('#qYearsM').value);
+    const yMode = $('#qYearsMode').value;
     return (state.items || []).filter(x => {
       if (onlyDone && x.status !== 'done') return false;
       if (kw && !(x.code.includes(kw) || (x.name || '').toUpperCase().includes(kw))) return false;
@@ -120,6 +125,13 @@
       if (onlyPass) {
         const thr = Number(state.params.threshold || 20);
         if (x.latest_roce == null || x.latest_roce < thr) return false;
+      }
+      if (yOn && yM != null) {
+        const arr = (x.recent_roces || []).slice(0, yN);
+        if (arr.length < yN) return false;
+        if (yMode === 'avg') {
+          if (arr.reduce((a, b) => a + b, 0) / arr.length < yM) return false;
+        } else if (arr.some(v => v < yM)) return false;
       }
       return true;
     });
@@ -144,10 +156,22 @@
     return `<th class="sortable ${cls}" data-k="${key}" title="点击按此列排序">${label}${mark}</th>`;
   }
 
+  function filterDesc() {
+    const parts = [];
+    if ($('#qTtm').value !== '') parts.push('TTM≥' + $('#qTtm').value);
+    if ($('#qLatest').value !== '') parts.push('最新年报≥' + $('#qLatest').value);
+    if ($('#qAvg3').value !== '') parts.push('近3年≥' + $('#qAvg3').value);
+    if ($('#qAvg5').value !== '') parts.push('近5年≥' + $('#qAvg5').value);
+    if ($('#qYearsOn').checked) {
+      parts.push(`近${$('#qYearsN').value}年${$('#qYearsMode').value === 'avg' ? '平均' : '逐年均'}≥${$('#qYearsM').value}%`);
+    }
+    return parts.length ? '（' + parts.join('，') + '）' : '';
+  }
+
   function renderOverview() {
     const list = sortTargets(filtered());
     $('#rowCount').textContent = list.length;
-    $('#filterCount').textContent = `显示 ${list.length} / ${(state.items || []).length} 只`;
+    $('#filterCount').textContent = `显示 ${list.length} / ${(state.items || []).length} 只${filterDesc()}`;
     let html = `<thead><tr>${th('代码', 'code')}${th('名称', 'name')}${th('市场', 'market')}${th('状态', 'status')}`
       + `${th('TTM ROCE', 'ttm_roce', 'num')}${th('TTM报告期', 'ttm_date', 'ctr')}`
       + `${th('最新年报ROCE', 'latest_roce', 'num')}${th('年报年度', 'latest_year', 'num')}`
@@ -174,11 +198,17 @@
     $('#overviewTable').innerHTML = html + '</tbody>';
   }
 
-  ['#qKey', '#qTtm', '#qLatest', '#qAvg3', '#qAvg5', '#qDone', '#qPass'].forEach(s =>
-    $(s).addEventListener('input', renderOverview));
+  ['#qKey', '#qTtm', '#qLatest', '#qAvg3', '#qAvg5', '#qDone', '#qPass',
+   '#qYearsOn', '#qYearsN', '#qYearsM', '#qYearsMode'].forEach(s => {
+    $(s).addEventListener('input', renderOverview);
+    $(s).addEventListener('change', renderOverview);
+  });
   $('#clearFilter').addEventListener('click', () => {
     ['#qKey', '#qTtm', '#qLatest', '#qAvg3', '#qAvg5'].forEach(s => $(s).value = '');
-    $('#qDone').checked = true; $('#qPass').checked = false; renderOverview();
+    $('#qDone').checked = true; $('#qPass').checked = false;
+    $('#qYearsOn').checked = false; $('#qYearsN').value = 5;
+    $('#qYearsM').value = 20; $('#qYearsMode').value = 'each';
+    renderOverview();
   });
   $('#overviewTable').addEventListener('click', e => {
     const head = e.target.closest('th[data-k]');
@@ -190,6 +220,22 @@
     }
     const link = e.target.closest('.idx-link');
     if (link) { state.detailCode = link.dataset.code; switchTab('detail'); }
+  });
+  $('#applyFilter').addEventListener('click', () => {
+    if ($('#qYearsOn').checked && ($('#qYearsN').value === '' || $('#qYearsM').value === '')) {
+      $('#filterCount').textContent = '请填写近 N 年与 M% 阈值';
+      return;
+    }
+    if (!(state.items || []).length) {
+      $('#filterCount').textContent = '总览尚未加载，请先点「加载总览」或等待后台抓取';
+      return;
+    }
+    if ($('#qYearsOn').checked && !state.items.some(x => x.recent_roces)) {
+      $('#filterCount').textContent = '当前总览数据缺少近N年年报序列，请重启本地服务并重新加载总览';
+      return;
+    }
+    renderOverview();
+    $('#filterCount').textContent = `已应用筛选：显示 ${$('#rowCount').textContent} / ${state.items.length} 只${filterDesc()}`;
   });
   $('#exportCsv').addEventListener('click', () => {
     const list = sortTargets(filtered());
@@ -220,7 +266,7 @@
   }
   $('#startBtn').addEventListener('click', () => {
     $('#taskOpMsg').textContent = (state.status.total || 0) ? '正在启动后台抓取…'
-      : '首次启动需拉取全量A股名单（约 30 秒），随后进入后台抓取…';
+      : '首次启动需拉取全量A股名单（约 1~2 分钟），随后进入后台抓取…';
     taskAction('start', {});
   });
   $('#resumeBtn').addEventListener('click', () => taskAction('resume', {}));
@@ -230,6 +276,9 @@
     if (confirm('刷新全量A股名单？不会清除已抓取的财务缓存。')) taskAction('refresh_universe', {});
   });
   $('#loadOverviewBtn').addEventListener('click', () => loadOverview(true));
+  $('#taskStats').addEventListener('click', e => {
+    if (e.target.closest('#failedStatLink')) { switchTab('params'); loadFailed(); }
+  });
 
   // ---------- 个股明细 ----------
   async function loadDetail(code) {
@@ -309,11 +358,15 @@
   $('#refreshDb').addEventListener('click', () => api('db_stats', {}).then(renderDb));
   async function loadFailed() {
     const j = await api('failed_list', {limit: 100});
-    if (!j.ok) return;
-    $('#failedBadge').textContent = j.failed || (j.items || []).length;
+    if (!j.ok) {
+      $('#failedMsg').textContent = '加载失败：' + (j.error || '接口异常，请重启本地服务后重试');
+      return;
+    }
+    $('#failedMsg').textContent = '';
+    $('#failedBadge').textContent = j.failed != null ? j.failed : (j.items || []).length;
     const rows = j.items || [];
     if (!rows.length) {
-      $('#failedTable').innerHTML = '<tbody><tr><td class="hint" style="padding:14px">暂无失败记录</td></tr></tbody>';
+      $('#failedTable').innerHTML = '<tbody><tr><td class="hint" style="padding:14px">暂无失败记录（后台每只抓取失败后立即写入，无需等待全部跑完）</td></tr></tbody>';
       return;
     }
     let html = `<thead><tr><th>代码</th><th>名称</th><th>市场</th><th>失败原因</th><th>时间</th></tr></thead><tbody>`;

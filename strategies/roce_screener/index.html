@@ -70,7 +70,7 @@ th.ctr,td.ctr{text-align:center}
 <body>
 <header>
   <h1>ROCE筛选器</h1>
-  <span class="sub">全量A股 · 全量年报 + TTM · 后台断点续跑</span>
+  <span class="sub">全量A股（不含金融类） · 全量年报 + TTM · 后台断点续跑</span>
   <a href="/">← 返回主服务</a>
 </header>
 <div class="body">
@@ -115,9 +115,21 @@ th.ctr,td.ctr{text-align:center}
       <span class="hint">最新年报 ≥：</span><input type="number" id="qLatest" step="1" placeholder="不限">
       <span class="hint">近3年 ≥：</span><input type="number" id="qAvg3" step="1" placeholder="不限">
       <span class="hint">近5年 ≥：</span><input type="number" id="qAvg5" step="1" placeholder="不限">
+      <button class="btn primary sm" id="applyFilter">应用筛选</button>
       <button class="btn sm" id="clearFilter">清空条件</button>
       <button class="btn sm" id="exportCsv">导出 CSV</button>
       <span class="hint" id="filterCount"></span>
+    </div>
+    <div class="addrow" style="margin-top:8px">
+      <label class="hint"><input type="checkbox" id="qYearsOn"> 启用自定义近N年筛选：</label>
+      <span class="hint">近</span><input type="number" id="qYearsN" min="1" max="20" value="5" style="width:64px">
+      <span class="hint">年年报 ROCE</span>
+      <select id="qYearsMode">
+        <option value="each">逐年均 ≥</option>
+        <option value="avg">平均值 ≥</option>
+      </select>
+      <input type="number" id="qYearsM" step="1" value="20" style="width:72px">
+      <span class="hint">%（逐年均＝连续 N 年每年达标；年报不足 N 年视为不满足；与上方条件叠加）</span>
     </div>
   </div>
   <div class="card">
@@ -176,7 +188,7 @@ th.ctr,td.ctr{text-align:center}
   <div class="card">
     <div class="ch">口径与运行说明</div>
     <div class="explain">【一、全量 A股名单】
-1. 沪深 A股取东财 RPT_DMSK_TS_STOCKNEW（含主板、创业板、科创板、风险警示 ST），北交所 A股取 RPT_F10_BASIC_ORGINFO（TRADE_MARKET=北京证券交易所，仅保留 6 位数字代码），合计约 5583 只，名单缓存在 rs_stocks。
+1. 全量 A股名单取东财 RPT_F10_BASIC_ORGINFO（SECURITY_TYPE 以「A股」结尾且 6 位数字代码，含沪深主板/创业板/科创板/风险警示 ST 与北交所），并按东财 EM2016 一级行业「金融」剔除银行、证券、保险、多元金融（约 124 只；此类在通用企业资产负债表 GBALANCE 中无流动负债口径，ROCE 不适用，抓取会显示数据为空错误），合计约 5830 只，名单缓存在 rs_stocks；旧名单在启动时自动刷新并保留已完成进度。
 
 【二、财务数据源与反爬】
 2. 每只股票调用东财 F10 两张报表：RPT_F10_FINANCE_GINCOME（OPERATE_PROFIT 营业利润）与 RPT_F10_FINANCE_GBALANCE（TOTAL_ASSETS 总资产、TOTAL_CURRENT_LIAB 流动负债合计），分页拉取全部报告期，按 SECUCODE 查询，无 5 年/10 年截断。
@@ -189,11 +201,12 @@ th.ctr,td.ctr{text-align:center}
 
 【四、后台运行与断点续跑】
 7. 后台线程由插件单例模块持有，状态持久化在 SQLite（rs_stocks / rs_financial / rs_task / rs_config），共用 data/cb_strategy.db；发起后刷新或关闭页面均不影响后台运行，重新打开点「加载总览」与状态自动同步即可查看进展。
-8. 服务进程重启会导致后台线程停止，进度保留在数据库，点击「继续断点续跑」从下一只未完成的标的继续；「暂停/停止」同样可随时继续。rs_financial 为可再生缓存，可在下方清理后重跑。</div>
+8. 服务进程重启会导致后台线程停止，进度保留在数据库，点击「继续断点续跑」从下一只未完成的标的继续；「暂停/停止」同样可随时继续。rs_financial 为可再生缓存，可在下方清理后重跑。
+9. 自定义近N年筛选：总览支持「近 N 年年报 ROCE ≥ M%」（N 可设 1~20，M 自定义），提供「逐年均 ≥」（即连续 N 年每年达标，与既有五年筛选笔记口径一致）与「平均值 ≥」（最近 N 年年报 ROCE 算术平均达标）两种模式；年报不足 N 年视为不满足，可与关键词、TTM/最新年报/近3年/近5年阈值叠加使用。</div>
   </div>
   <div class="card">
     <div class="ch">失败日志 <span class="badge" id="failedBadge">0</span>
-      <span class="hint">显示后台抓取失败的标的与具体原因（东财限流、超时、连接中断等）</span>
+      <span class="hint">后台每只抓取失败后立即写入，无需等待全部跑完；展示具体原因与时间</span>
       <button class="btn sm" id="refreshFailed" style="margin-left:auto">刷新日志</button>
       <button class="btn sm primary" id="retryFailed">重跑失败项</button>
       <span class="hint" id="failedMsg"></span>

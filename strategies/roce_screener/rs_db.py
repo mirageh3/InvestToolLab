@@ -69,6 +69,9 @@ def init_tables():
                 finished_at TEXT
             )""")
         conn.execute("INSERT OR IGNORE INTO rs_task(id, status, message) VALUES(1, 'idle', '尚未启动')")
+        cols = {r[1] for r in conn.execute("PRAGMA table_info(rs_stocks)").fetchall()}
+        if "industry" not in cols:
+            conn.execute("ALTER TABLE rs_stocks ADD COLUMN industry TEXT")
         conn.commit()
 
 
@@ -118,10 +121,10 @@ def save_universe(rows, now_s):
         conn.execute("DELETE FROM rs_stocks")
         for x in rows:
             conn.execute(
-                "INSERT INTO rs_stocks(code,secucode,name,market,status,updated_at)"
-                " VALUES(?,?,?,?,?,?)",
+                "INSERT INTO rs_stocks(code,secucode,name,market,industry,status,updated_at)"
+                " VALUES(?,?,?,?,?,?,?)",
                 (x["code"], x["secucode"], x["name"], x["market"],
-                 existing.get(x["code"], "pending"), now_s))
+                 x.get("industry", ""), existing.get(x["code"], "pending"), now_s))
         conn.commit()
 
 

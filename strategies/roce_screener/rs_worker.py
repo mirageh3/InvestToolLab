@@ -164,7 +164,9 @@ def ensure_universe(ctx, force=False):
     _init_db(ctx)
     with rs_db.db() as conn:
         n = conn.execute("SELECT COUNT(*) FROM rs_stocks").fetchone()[0]
-    if n and not force:
+        legacy = conn.execute(
+            "SELECT COUNT(*) FROM rs_stocks WHERE industry IS NULL OR industry=''").fetchone()[0]
+    if n and not force and not legacy:
         return n
     rows = rs_source.fetch_stock_universe(rs_db.get_params())
     rs_db.save_universe(rows, rs_source.now_str())

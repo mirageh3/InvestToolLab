@@ -118,11 +118,23 @@ def handle(action, body, ctx):
                 "dyf_url": "/strategy/dividend_yield_calc/index.html?code=" + code}
 
     if action == "failed_list":
-        return {"ok": True, "items": rs_db.failed_list(body.get("limit", 100)),
-                "failed": rs_db.task_row().get("failed", 0)}
+        try:
+            limit = max(1, min(500, int(body.get("limit") or 100)))
+        except (TypeError, ValueError):
+            limit = 100
+        with rs_db.db() as conn:
+            items = [dict(r) for r in conn.execute(
+                "SELECT code,name,market,error,updated_at FROM rs_stocks "
+                "WHERE status='failed' ORDER BY updated_at DESC, code LIMIT ?", (limit,)).fetchall()]
+            task = dict(conn.execute("SELECT * FROM rs_task WHERE id=1").fetchone() or {})
+            cnt = conn.execute("SELECT COUNT(*) FROM rs_stocks WHERE status='failed'").fetchone()[0]
+        return {"ok": True, "items": items, "failed": cnt, "task_failed": task.get("failed", 0),
+                "worker_alive": _load("rs_worker").is_alive()}
 
     if action == "retry_failed":
-        n = rs_db.retry_failed()
+        with rs_db.db() as conn:
+            n = conn.execute("UPDATE rs_stocks SET status='pending',error=NULL WHERE status='failed'").rowcount
+            conn.commit()
         return {"ok": True, "count": n, **_load("rs_worker").status(ctx)}
 
     if action == "params_get":

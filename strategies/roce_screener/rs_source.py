@@ -109,62 +109,45 @@ def _report_all(report_name, extra_filter, columns="ALL", page_size=500,
 
 
 def fetch_stock_universe(params=None, sleeper=time.sleep):
-    """全量 A股名单：沪深主板/创业板/科创板/风险警示板 + 北交所。"""
+    """全量 A股名单（沪深主板/创业/科创/风险警示 + 北交所），排除金融类。
+
+    银行、证券、保险、多元金融在东财通用企业资产负债表 RPT_F10_FINANCE_GBALANCE 中
+    无数据，ROCE 分母（总资产 − 流动负债）口径不适用，故按东财 EM2016 一级行业「金融」
+    在名单阶段剔除，避免无效抓取与失败日志。
+    """
     p = params or {}
     retry = max(3, int(p.get("retry", 3)))
     rb = p.get("retry_base", 8.0)
     timeout = max(30, int(p.get("timeout", 20)))
     out = {}
-
-    # 1) 沪深 A股（RPT_DMSK_TS_STOCKNEW，每页 500，共约 11 页）
-    page = 1
-    while True:
-        params_q = {
-            "reportName": "RPT_DMSK_TS_STOCKNEW",
-            "columns": "SECUCODE,SECURITY_CODE,SECURITY_NAME_ABBR",
-            "pageNumber": page, "pageSize": 500,
-            "sortColumns": "SECURITY_CODE", "sortTypes": 1,
-            "source": "WEB", "client": "WEB",
-        }
-        rows = _request(params_q, timeout=timeout, sleeper=sleeper, retry=retry, retry_base=rb)
-        for r in rows:
-            code = str(r.get("SECURITY_CODE") or "").strip()
-            if len(code) == 6 and code.isdigit():
-                out[code] = {
-                    "code": code, "secucode": r.get("SECUCODE") or _secucode(code),
-                    "name": str(r.get("SECURITY_NAME_ABBR") or code).strip(),
-                    "market": "沪深A股",
-                }
-        if len(rows) < 500:
-            break
-        page += 1
-        random_delay(0.4, 1.0, sleeper)
-
-    # 2) 北交所 A股（RPT_F10_BASIC_ORGINFO，TRADE_MARKET=北京证券交易所）
     page = 1
     while True:
         params_q = {
             "reportName": "RPT_F10_BASIC_ORGINFO",
-            "columns": "SECUCODE,SECURITY_CODE,SECURITY_NAME_ABBR,SECURITY_TYPE",
-            "filter": '(TRADE_MARKET="北京证券交易所")',
+            "columns": "SECUCODE,SECURITY_CODE,SECURITY_NAME_ABBR,SECURITY_TYPE,EM2016",
             "pageNumber": page, "pageSize": 500,
             "sortColumns": "SECURITY_CODE", "sortTypes": 1,
             "source": "HSF10", "client": "PC",
         }
         rows = _request(params_q, timeout=timeout, sleeper=sleeper, retry=retry, retry_base=rb)
         for r in rows:
+            stype = str(r.get("SECURITY_TYPE") or "")
             code = str(r.get("SECURITY_CODE") or "").strip()
-            if len(code) == 6 and code.isdigit():
-                out[code] = {
-                    "code": code, "secucode": r.get("SECUCODE") or _secucode(code),
-                    "name": str(r.get("SECURITY_NAME_ABBR") or code).strip(),
-                    "market": "北交所A股",
-                }
+            if not stype.endswith("A股") or len(code) != 6 or not code.isdigit():
+                continue
+            em = str(r.get("EM2016") or "")
+            if em.startswith("金融-"):
+                continue
+            out[code] = {
+                "code": code, "secucode": r.get("SECUCODE") or _secucode(code),
+                "name": str(r.get("SECURITY_NAME_ABBR") or code).strip(),
+                "market": "北交所A股" if "北京" in stype else "沪深A股",
+                "industry": em.split("-")[0] if em else "",
+            }
         if len(rows) < 500:
             break
         page += 1
-        random_delay(0.4, 1.0, sleeper)
-
+        random_delay(0.3, 0.8, sleeper)
     return sorted(out.values(), key=lambda x: x["code"])
 
 

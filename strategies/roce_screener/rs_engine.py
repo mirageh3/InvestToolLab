@@ -118,6 +118,7 @@ def overview_row(stock, calc):
         "avg3": calc["avg3"], "avg5": calc["avg5"],
         "annual_count": calc["annual_count"], "first_year": calc["first_year"],
         "report_count": calc["report_count"],
+        "recent_roces": [round(x["roce"], 4) for x in calc["annual"][:20]],
     }
 
 
